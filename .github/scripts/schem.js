@@ -57,30 +57,37 @@ function loadPNG(p) {
   const buf = fs.readFileSync(p);
   let off = 8, w = 0, h = 0, bitDepth = 8, colorType = 6;
   const idat = [];
+  let plte = null, trns = null;
   while (off + 8 <= buf.length) {
     const len = buf.readUInt32BE(off);
     const type = buf.toString('ascii', off + 4, off + 8);
     const data = buf.subarray(off + 8, off + 8 + len);
     if (type === 'IHDR') { w = data.readUInt32BE(0); h = data.readUInt32BE(4); bitDepth = data[8]; colorType = data[9]; }
+    else if (type === 'PLTE') plte = data;
+    else if (type === 'tRNS') trns = data;
     else if (type === 'IDAT') idat.push(data);
     else if (type === 'IEND') break;
     off += 12 + len;
   }
-  if (bitDepth !== 8) throw new Error('unsupported bit depth ' + bitDepth);
-  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : colorType === 0 ? 1 : colorType === 4 ? 2 : 0;
-  if (!channels) throw new Error('unsupported color type ' + colorType);
   const raw = zlib.inflateSync(Buffer.concat(idat));
-  const stride = w * channels;
-  const out = Buffer.alloc(w * h * channels);
+  let channels, stride;
+  if (colorType === 3) { channels = 1; stride = Math.ceil(w * bitDepth / 8); }
+  else {
+    channels = colorType === 6 ? 4 : colorType === 2 ? 3 : colorType === 0 ? 1 : colorType === 4 ? 2 : 0;
+    if (!channels) throw new Error('unsupported color type ' + colorType);
+    stride = w * channels;
+  }
+  const bpp = Math.max(1, Math.floor(channels * bitDepth / 8));
+  const rows = Buffer.alloc(stride * h);
   let prev = Buffer.alloc(stride);
   for (let y = 0; y < h; y++) {
     const f = raw[y * (stride + 1)];
     const line = raw.subarray(y * (stride + 1) + 1, y * (stride + 1) + 1 + stride);
     const cur = Buffer.alloc(stride);
     for (let x = 0; x < stride; x++) {
-      const a = x >= channels ? cur[x - channels] : 0;
+      const a = x >= bpp ? cur[x - bpp] : 0;
       const b = prev[x];
-      const c = x >= channels ? prev[x - channels] : 0;
+      const c = x >= bpp ? prev[x - bpp] : 0;
       let v = line[x];
       if (f === 1) v = (v + a) & 255;
       else if (f === 2) v = (v + b) & 255;
@@ -92,10 +99,32 @@ function loadPNG(p) {
       }
       cur[x] = v;
     }
-    cur.copy(out, y * stride);
+    cur.copy(rows, y * stride);
     prev = cur;
   }
-  return { width: w, height: h, channels, data: out };
+  if (colorType === 3) {
+    if (!plte) throw new Error('indexed png without palette');
+    const out = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let idx;
+        if (bitDepth === 8) idx = rows[y * stride + x];
+        else {
+          const perByte = 8 / bitDepth;
+          const byte = rows[y * stride + Math.floor(x / perByte)];
+          const shift = 8 - bitDepth * ((x % perByte) + 1);
+          idx = (byte >> shift) & ((1 << bitDepth) - 1);
+        }
+        const o = (y * w + x) * 4;
+        out[o] = plte[idx * 3] || 0;
+        out[o + 1] = plte[idx * 3 + 1] || 0;
+        out[o + 2] = plte[idx * 3 + 2] || 0;
+        out[o + 3] = trns && idx < trns.length ? trns[idx] : 255;
+      }
+    }
+    return { width: w, height: h, channels: 4, data: out };
+  }
+  return { width: w, height: h, channels, data: rows };
 }
 
 let atlas = null;
