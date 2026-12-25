@@ -231,32 +231,64 @@ function main() {
   if (permSign(perm) !== 1) perm = [others[1], up, others[0]];
   console.log('up axis', up, 'perm', perm.join(','));
 
-  // estimate unit size from the spacing of block boundary planes
-  const pExt = [
-    mx[perm[0]] - mn[perm[0]],
-    mx[perm[1]] - mn[perm[1]],
-    mx[perm[2]] - mn[perm[2]],
-  ];
-  let bigAxis = 0;
-  for (let i = 1; i < 3; i++) if (pExt[i] > pExt[bigAxis]) bigAxis = i;
-
-  // collect unique coordinates (relative to min) along the big axis
-  const vals = [];
+  // detect rotation about the vertical axis from horizontal face normals
+  let cosT = 1, sinT = 0, thetaDeg = 0;
   {
-    const totalV = { n: 0 };
-    for (const p of prims) totalV.n += p.pos.length / 3;
-    const stride = Math.max(1, Math.floor(totalV.n / 60000));
+    const angHist = new Map();
+    const pc = perm;
     for (const p of prims) {
-      const pos = p.pos;
-      const vc = pos.length / 3;
-      for (let i = 0; i < vc; i += stride) {
-        vals.push(pos[i * 3 + perm[bigAxis]] - mn[perm[bigAxis]]);
+      const pos = p.pos, idx = p.idx;
+      const stepT = Math.max(1, Math.floor((idx.length / 3) / 60000));
+      for (let t = 0; t < idx.length; t += 3 * stepT) {
+        const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+        const ax = pos[a + pc[0]], ay = pos[a + pc[1]], az = pos[a + pc[2]];
+        const ux = pos[b + pc[0]] - ax, uy = pos[b + pc[1]] - ay, uz = pos[b + pc[2]] - az;
+        const vx = pos[c + pc[0]] - ax, vy = pos[c + pc[1]] - ay, vz = pos[c + pc[2]] - az;
+        let nx0 = uy * vz - uz * vy, ny0 = uz * vx - ux * vz, nz0 = ux * vy - uy * vx;
+        const l = Math.hypot(nx0, ny0, nz0);
+        if (l < 1e-9) continue;
+        nx0 /= l; ny0 /= l; nz0 /= l;
+        if (Math.abs(ny0) > 0.4) continue;
+        let ang = Math.atan2(nz0, nx0) * 180 / Math.PI;
+        ang = ((ang % 90) + 90) % 90;
+        if (ang > 45) ang -= 90;
+        const key = Math.round(ang * 10);
+        angHist.set(key, (angHist.get(key) || 0) + 1);
+      }
+    }
+    const top = [...angHist.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    console.log('horizontal normal angle top (deg x count):', top.map(e => (e[0] / 10).toFixed(1) + 'x' + e[1]).join(' '));
+    if (top.length) {
+      thetaDeg = top[0][0] / 10;
+      if (Math.abs(thetaDeg) < 0.2) thetaDeg = 0;
+    }
+    cosT = Math.cos(thetaDeg * Math.PI / 180);
+    sinT = Math.sin(thetaDeg * Math.PI / 180);
+    console.log('rotation about up axis (deg):', thetaDeg);
+  }
+
+  // coordinates mapped into (x east, y up, z south), rotated back onto the block grid
+  function rcoords(x, y, z) {
+    const src = [x, y, z];
+    const v0 = src[perm[0]], v1 = src[perm[1]], v2 = src[perm[2]];
+    return [v0 * cosT - v2 * sinT, v1, v0 * sinT + v2 * cosT];
+  }
+
+  // bounds in the rotated frame
+  const rmn = [Infinity, Infinity, Infinity], rmx = [-Infinity, -Infinity, -Infinity];
+  for (const p of prims) {
+    const pos = p.pos;
+    for (let i = 0; i < pos.length; i += 3) {
+      const r = rcoords(pos[i], pos[i + 1], pos[i + 2]);
+      for (let a = 0; a < 3; a++) {
+        if (r[a] < rmn[a]) rmn[a] = r[a];
+        if (r[a] > rmx[a]) rmx[a] = r[a];
       }
     }
   }
-  const rounded = vals.map(v => Math.round(v * 100000) / 100000).sort((a, b) => a - b);
-  const uniq = [];
-  for (let i = 0; i < rounded.length; i++) if (!uniq.length || rounded[i] - uniq[uniq.length - 1] > 0.0004) uniq.push(rounded[i]);
+  const pExt = [rmx[0] - rmn[0], rmx[1] - rmn[1], rmx[2] - rmn[2]];
+  console.log('rotated ext', pExt.map(v => v.toFixed(4)).join(','));
+
   // unit from the most common triangle edge length (block quad edges = 1 block)
   const edgeHist = new Map();
   {
@@ -288,7 +320,8 @@ function main() {
     for (const p of prims) {
       const pos = p.pos, vc = pos.length / 3;
       for (let i = 0; i < vc; i += stride) {
-        for (let a = 0; a < 3; a++) axisVals[a].push(pos[i * 3 + perm[a]] - mn[perm[a]]);
+        const r = rcoords(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+        for (let a = 0; a < 3; a++) axisVals[a].push(r[a] - rmn[a]);
       }
     }
   }
@@ -318,25 +351,23 @@ function main() {
   }
   const refined = axisVals.map(a => refine(a, unitEdge));
   console.log('refined per axis:', refined.map((r, i) => `u=${r.u.toFixed(6)} o=${r.o.toFixed(5)} frac=${r.frac.toFixed(3)} blocks=${(pExt[i] / r.u).toFixed(2)}`).join(' | '));
-  const unit = refined.reduce((s, r) => s + r.u, 0) / 3;
-  for (let i = 0; i < 3; i++) mn[perm[i]] += refined[i].o;
-  console.log('unit', unit, 'blocks per axis', pExt.map(e => (e / unit).toFixed(2)).join(','));
+  // prefer the axis that actually snapped to a grid (vertical normally)
+  const bestAxis = refined.reduce((bi, r, i) => (r.frac > refined[bi].frac ? i : bi), 0);
+  const unit = refined[bestAxis].u;
+  const origin = [0, 0, 0];
+  for (let i = 0; i < 3; i++) origin[i] = rmn[i] + refined[i].o;
+  console.log('unit', unit, 'from axis', bestAxis, 'blocks per axis', pExt.map(e => (e / unit).toFixed(2)).join(','));
   if (!(unit > 0)) throw new Error('unit not found');
 
-  const origin = mn;
-  function toBlock(v, axis) { return (v - origin[axis]) / unit; }
-  // permuted block coords: [ x, y, z ] with y up
   function blockCoords(x, y, z) {
-    const src = [x, y, z];
-    const out = [0, 0, 0];
-    for (let i = 0; i < 3; i++) out[i] = (src[perm[i]] - origin[perm[i]]) / unit;
-    return out;
+    const r = rcoords(x, y, z);
+    return [(r[0] - origin[0]) / unit, (r[1] - origin[1]) / unit, (r[2] - origin[2]) / unit];
   }
 
   // grid dims
-  const nx = Math.round((mx[perm[0]] - mn[perm[0]]) / unit);
-  const ny = Math.round((mx[perm[1]] - mn[perm[1]]) / unit);
-  const nz = Math.round((mx[perm[2]] - mn[perm[2]]) / unit);
+  const nx = Math.round(pExt[0] / unit);
+  const ny = Math.round(pExt[1] / unit);
+  const nz = Math.round(pExt[2] / unit);
   console.log('grid', nx, ny, nz, 'cells', nx * ny * nz);
   if (nx * ny * nz > 80000000) throw new Error('grid too large');
 
