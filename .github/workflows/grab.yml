@@ -32,6 +32,14 @@ jobs:
         continue-on-error: true
         run: node .github/scripts/probe.js
 
+      - name: Disassemble wasm
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p wa && cd wa && npm init -y >/dev/null && npm i --no-audit --no-fund wabt >/dev/null
+          cd ..
+          WAT_FUNCS=7,6,5,3,4 node .github/scripts/wat.js "$GITHUB_WORKSPACE/.cache/$MODEL_UID/decrypt.wasm"
+
       - name: Clone downloader
         run: git clone --depth 1 https://github.com/mysty0/sketchfab_downloader tool
 

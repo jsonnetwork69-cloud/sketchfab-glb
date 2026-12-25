@@ -6,7 +6,7 @@ const { execSync } = require('child_process');
 
 const STATIC_KEY = "77d92dd656ac3fdde472d5ba59747f42ac0ce217";
 const UID = process.env.MODEL_UID || '958f8c410b954637a605c3306a5b15dd';
-const DIR = path.join(__dirname, '..');
+const DIR = path.join(__dirname, '..', '..');
 const WORK = path.join(DIR, '.cache', UID);
 fs.mkdirSync(path.join(WORK, 'textures'), { recursive: true });
 

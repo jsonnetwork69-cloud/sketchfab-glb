@@ -1,0 +1,33 @@
+const fs = require('fs');
+const path = require('path');
+
+async function main() {
+  const wasmPath = process.argv[2] || path.join(__dirname, '..', '..', '.cache', process.env.MODEL_UID || '958f8c410b954637a605c3306a5b15dd', 'decrypt.wasm');
+  const wabtInit = require('wabt');
+  const wabt = await wabtInit();
+  const bytes = fs.readFileSync(wasmPath);
+  const mod = wabt.readWasm(bytes, { readDebugNames: false });
+  mod.applyNames();
+  const txt = mod.toText({ foldExprs: false, inlineExport: false });
+  const lines = txt.split('\n');
+  console.log('wat lines:', lines.length);
+  for (const l of lines) if (l.includes('(export "')) console.log(l.trim());
+  const imports = lines.filter(l => l.includes('(import '));
+  console.log('imports:'); for (const l of imports) console.log(' ', l.trim());
+  const want = (process.env.WAT_FUNCS || '7').split(',');
+  for (const n of want) {
+    const start = lines.findIndex(l => l.includes(`(func (;${n};)`));
+    if (start < 0) { console.log('func', n, 'not found'); continue; }
+    let end = start;
+    let depth = 0;
+    for (let i = start; i < lines.length; i++) {
+      const opens = (lines[i].match(/\(/g) || []).length - (lines[i].match(/\)/g) || []).length;
+      depth += opens;
+      if (depth <= 0 && i > start) { end = i; break; }
+    }
+    console.log(`\n==== func ${n} (lines ${start}-${end}) ====`);
+    console.log(lines.slice(start, Math.min(end + 1, start + 220)).join('\n'));
+  }
+}
+
+main().catch(e => { console.error(e); process.exit(1); });
