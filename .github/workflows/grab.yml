@@ -13,6 +13,10 @@ on:
         required: true
         default: red_medieval.glb
 
+env:
+  MODEL_UID: ${{ inputs.uid || '958f8c410b954637a605c3306a5b15dd' }}
+  OUT_NAME: ${{ inputs.out || 'red_medieval.glb' }}
+
 jobs:
   grab:
     runs-on: ubuntu-latest
@@ -33,13 +37,13 @@ jobs:
 
       - name: Download and convert
         working-directory: tool
-        run: node download.js "${{ inputs.uid }}" "$GITHUB_WORKSPACE/${{ inputs.out }}"
+        run: node download.js "$MODEL_UID" "$GITHUB_WORKSPACE/$OUT_NAME"
 
       - name: Show result
-        run: ls -la "${{ inputs.out }}"
+        run: ls -la "$OUT_NAME"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.out }}
-          path: ${{ inputs.out }}
+          name: glb
+          path: ${{ env.OUT_NAME }}
           if-no-files-found: error
