@@ -32,6 +32,10 @@ jobs:
           echo "static key: $KEY"
           test ${#KEY} -eq 40
           sed -i "s/77d92dd656ac3fdde472d5ba59747f42ac0ce217/$KEY/g" tool/download.js
+          # sketchfab has one shared atlas, so the gltf material collapses to one name.
+          # carry the osgjs material name (per block type) in the mesh/node name instead.
+          sed -i 's/name: geom\.name/name: geom.matName || geom.name/g' tool/download.js
+          grep -c "geom.matName || geom.name" tool/download.js
 
       - name: Download and convert to GLB
         working-directory: tool

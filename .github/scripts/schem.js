@@ -257,45 +257,41 @@ function main() {
   const rounded = vals.map(v => Math.round(v * 100000) / 100000).sort((a, b) => a - b);
   const uniq = [];
   for (let i = 0; i < rounded.length; i++) if (!uniq.length || rounded[i] - uniq[uniq.length - 1] > 0.0004) uniq.push(rounded[i]);
-  const guess = pExt[bigAxis] / 200;
-  console.log('uniq sample (first 20, in blocks of guess):', uniq.slice(0, 20).map(v => (v / guess).toFixed(2)).join(' '));
-  // scan candidate units: pick the largest u with near-max multiple-hit score
-  const lo = guess * 0.55, hi = guess * 1.45;
-  const steps = 900;
-  const scores = [];
-  let maxScore = 0;
-  for (let si = 0; si <= steps; si++) {
-    const u = lo + (hi - lo) * si / steps;
-    let sc = 0;
-    for (const v of uniq) {
-      const r = v / u;
-      if (Math.abs(r - Math.round(r)) < 0.02) sc++;
+  // unit from the most common triangle edge length (block quad edges = 1 block)
+  const edgeHist = new Map();
+  {
+    const totalT = prims.reduce((s, p) => s + p.idx.length / 3, 0);
+    const strideT = Math.max(1, Math.floor(totalT / 400000));
+    for (const p of prims) {
+      const pos = p.pos, idx = p.idx;
+      for (let t = 0; t < idx.length; t += 3 * strideT) {
+        const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+        for (const [i, j] of [[a, b], [b, c], [c, a]]) {
+          const dx = pos[i] - pos[j], dy = pos[i + 1] - pos[j + 1], dz = pos[i + 2] - pos[j + 2];
+          const len = Math.hypot(dx, dy, dz);
+          if (len < 1e-6) continue;
+          const key = Math.round(len * 2000);
+          edgeHist.set(key, (edgeHist.get(key) || 0) + 1);
+        }
+      }
     }
-    scores.push([u, sc]);
-    if (sc > maxScore) maxScore = sc;
   }
-  let unit0 = lo;
-  for (const [u, sc] of scores) if (sc >= maxScore * 0.93 && u > unit0) unit0 = u;
-  console.log('unit scan: maxScore', maxScore, 'of', uniq.length, 'unit0', unit0);
+  const topEdges = [...edgeHist.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  console.log('edge length mode (top):', topEdges.map(e => (e[0] / 2000).toFixed(5) + 'x' + e[1]).join(' '));
+  const unitEdge = topEdges[0][0] / 2000;
 
-  // least-squares refine: v = o + k*u
-  let u = unit0, o = 0;
-  for (let iter = 0; iter < 6; iter++) {
-    let sk = 0, sv = 0, skk = 0, skv = 0, n = 0;
-    for (let i = 0; i < vals.length; i += 7) {
-      const v = vals[i];
-      const k = Math.round((v - o) / u);
-      if (k <= 0) continue;
-      sk += k; sv += v; skk += k * k; skv += k * v; n++;
+  // check how well coordinates fall on that grid
+  {
+    let good = 0, tot = 0;
+    for (let i = 0; i < vals.length; i++) {
+      const r = vals[i] / unitEdge;
+      if (Math.abs(r - Math.round(r)) < 0.02) good++;
+      tot++;
     }
-    if (n < 10) break;
-    const den = skk - (sk * sk) / n;
-    if (Math.abs(den) < 1e-9) break;
-    const uNew = (skv - sk * sv / n) / den;
-    if (!(uNew > unit0 * 0.98 && uNew < unit0 * 1.02)) break;
-    u = uNew;
-    o = (sv - u * sk) / n;
+    console.log('coord multiple fraction for edge unit:', (good / tot).toFixed(3), 'blocks per axis', pExt.map(e => (e / unitEdge).toFixed(2)).join(','));
   }
+
+  const u = unitEdge, o = 0;
   const unit = u;
   console.log('unit', unit, 'offset', o, 'blocks per axis', pExt.map(e => (e / unit).toFixed(2)).join(','));
   if (!(unit > 0)) throw new Error('unit not found');
