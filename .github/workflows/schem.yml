@@ -59,7 +59,7 @@ jobs:
           echo
           LINK=$(echo "$RESP" | jq -r '.data.downloadPage // empty')
           echo "GOFILE_LINK=$LINK" >> $GITHUB_ENV
-          echo "### gofile link: $LINK" >> $GITHUB_STEP_SUMMARY
+          echo "- gofile link - $LINK" >> $GITHUB_STEP_SUMMARY
 
       - name: Done
-        run: echo "link: $GOFILE_LINK"
+        run: echo "GOFILE LINK -> $GOFILE_LINK"
