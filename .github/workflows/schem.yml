@@ -6,7 +6,7 @@ on:
 
 env:
   MODEL_UID: '958f8c410b954637a605c3306a5b15dd'
-  OUT_NAME: red_medieval
+  OUT_NAME: red_medieval_v2
 
 jobs:
   schem:

@@ -429,6 +429,47 @@ function main() {
     return !(neg && pos);
   }
 
+  function segCross(ax, ay, bx, by, cx, cy, dx, dy) {
+    const o1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const o2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+    const o3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+    const o4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+    return ((o1 > 0) !== (o2 > 0)) && ((o3 > 0) !== (o4 > 0));
+  }
+
+  // exact overlap test: triangle vs axis aligned rect
+  function triRectOverlap(x0, y0, x1, y1, x2, y2, rx0, ry0, rx1, ry1) {
+    const e = 1e-9;
+    if ((x0 >= rx0 - e && x0 <= rx1 + e && y0 >= ry0 - e && y0 <= ry1 + e) ||
+        (x1 >= rx0 - e && x1 <= rx1 + e && y1 >= ry0 - e && y1 <= ry1 + e) ||
+        (x2 >= rx0 - e && x2 <= rx1 + e && y2 >= ry0 - e && y2 <= ry1 + e)) return true;
+    if (inside2(rx0, ry0, x0, y0, x1, y1, x2, y2) ||
+        inside2(rx1, ry0, x0, y0, x1, y1, x2, y2) ||
+        inside2(rx0, ry1, x0, y0, x1, y1, x2, y2) ||
+        inside2(rx1, ry1, x0, y0, x1, y1, x2, y2)) return true;
+    const tx = [x0, x1, x2, x0], ty = [y0, y1, y2, y0];
+    const rx = [rx0, rx1, rx1, rx0, rx0], ry = [ry0, ry0, ry1, ry1, ry0];
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 4; b++) {
+      if (segCross(tx[a], ty[a], tx[a + 1], ty[a + 1], rx[b], ry[b], rx[b + 1], ry[b + 1])) return true;
+    }
+    return false;
+  }
+
+  const kindRank = (mm) => {
+    const k = matList[mm].kind;
+    return k === 'solid' ? 3 : (k === 'stairs' || k === 'slab' || k === 'door' || k === 'trapdoor' || k === 'fence' || k === 'gate' || k === 'pane' || k === 'wall') ? 2 : 1;
+  };
+  function setCell(ci, m) {
+    const cur = grid[ci];
+    if (cur === m) return true;
+    if (cur === -1 || kindRank(m) >= kindRank(cur)) {
+      grid[ci] = m;
+      faceInfo.delete(ci);
+      return true;
+    }
+    return false;
+  }
+
   const EPS = 1e-4;
   let triCount = 0, nonAxis = 0;
 
@@ -468,8 +509,7 @@ function main() {
           if (px < -0.01 || py < -0.01 || pz < -0.01) continue;
           const cx = Math.floor(px), cy = Math.floor(py), cz = Math.floor(pz);
           if (cx < 0 || cy < 0 || cz < 0 || cx >= nx || cy >= ny || cz >= nz) continue;
-          grid[idxOf(cx, cy, cz)] = m;
-          faceInfo.delete(idxOf(cx, cy, cz));
+          setCell(idxOf(cx, cy, cz), m);
         }
         continue;
       }
@@ -495,14 +535,7 @@ function main() {
 
       for (let i = minb; i < maxb; i++) {
         for (let j = minc; j < maxc; j++) {
-          // 4 quadrant samples
-          let qmask = 0;
-          for (let q = 0; q < 4; q++) {
-            const sx = i + ((q & 1) ? 0.75 : 0.25);
-            const sz = j + ((q & 2) ? 0.75 : 0.25);
-            if (inside2(sx, sz, x0, y0, x1, y1, x2, y2)) qmask |= 1 << q;
-          }
-          if (!qmask) continue;
+          if (!triRectOverlap(x0, y0, x1, y1, x2, y2, i, j, i + 1, j + 1)) continue;
 
           const cell = [0, 0, 0];
           cell[axis] = cellA;
@@ -510,9 +543,18 @@ function main() {
           cell[b1] = j;
           if (cell[0] < 0 || cell[1] < 0 || cell[2] < 0 || cell[0] >= nx || cell[1] >= ny || cell[2] >= nz) continue;
           const ci = idxOf(cell[0], cell[1], cell[2]);
-          grid[ci] = m;
+          if (!setCell(ci, m)) continue;
 
           if (isSpecial) {
+            // quadrant masks from exact overlap of each half-cell quadrant
+            let qmask = 0;
+            if (horiz) {
+              for (let q = 0; q < 4; q++) {
+                const qx = i + ((q & 1) ? 0.5 : 0);
+                const qz = j + ((q & 2) ? 0.5 : 0);
+                if (triRectOverlap(x0, y0, x1, y1, x2, y2, qx, qz, qx + 0.5, qz + 0.5)) qmask |= 1 << q;
+              }
+            }
             const fi = ensureInfo(ci, m);
             if (horiz) {
               if (maskBit) fi[maskBit] |= qmask;
@@ -529,14 +571,112 @@ function main() {
                 fi.thinSide = l < 0.5 ? -1 : 1;
               }
             }
-          } else {
-            faceInfo.delete(ci);
           }
         }
       }
     }
   }
   console.log('triangles', triCount, 'non-axis', nonAxis);
+
+  // ───────── reconstruct hidden interior ─────────
+  const N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  let fillStats = { cavity: 0, underground: 0, rooms: 0, cells: 0 };
+  {
+    const outside = new Uint8Array(cellCount);
+    const q = [];
+    for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
+      const ci = idxOf(x, ny - 1, z);
+      if (grid[ci] === -1 && !outside[ci]) { outside[ci] = 1; q.push(ci); }
+    }
+    for (let qi = 0; qi < q.length; qi++) {
+      const ci = q[qi];
+      const y = Math.floor(ci / (nx * nz)), rem = ci - y * nx * nz, z = Math.floor(rem / nx), x = rem - z * nx;
+      for (const [dx, dy, dz] of N6) {
+        const ax = x + dx, ay = y + dy, az = z + dz;
+        if (ax < 0 || ay < 0 || az < 0 || ax >= nx || ay >= ny || az >= nz) continue;
+        const ni = idxOf(ax, ay, az);
+        if (grid[ni] === -1 && !outside[ni]) { outside[ni] = 1; q.push(ni); }
+      }
+    }
+
+    const comp = new Int32Array(cellCount).fill(-1);
+    const fillMode = new Uint8Array(cellCount); // 0 keep air, 1 cavity, 2 underground
+    for (let s = 0; s < cellCount; s++) {
+      if (grid[s] !== -1 || outside[s] || comp[s] !== -1) continue;
+      const id = s;
+      const cells = [];
+      let head = 0;
+      comp[s] = id;
+      const cq = [s];
+      let allAirInterior = false;
+      let touchesBottom = false;
+      while (head < cq.length) {
+        const ci = cq[head++];
+        cells.push(ci);
+        const y = Math.floor(ci / (nx * nz)), rem = ci - y * nx * nz, z = Math.floor(rem / nx), x = rem - z * nx;
+        if (y === 0) touchesBottom = true;
+        if (!allAirInterior) {
+          let open = true;
+          for (const [dx, dy, dz] of N6) {
+            const ax = x + dx, ay = y + dy, az = z + dz;
+            if (ax < 0 || ay < 0 || az < 0 || ax >= nx || ay >= ny || az >= nz) continue;
+            if (grid[idxOf(ax, ay, az)] !== -1) { open = false; break; }
+          }
+          if (open) allAirInterior = true;
+        }
+        for (const [dx, dy, dz] of N6) {
+          const ax = x + dx, ay = y + dy, az = z + dz;
+          if (ax < 0 || ay < 0 || az < 0 || ax >= nx || ay >= ny || az >= nz) continue;
+          const ni = idxOf(ax, ay, az);
+          if (grid[ni] === -1 && !outside[ni] && comp[ni] === -1) { comp[ni] = id; cq.push(ni); }
+        }
+      }
+      let mode = 0;
+      if (touchesBottom) { mode = 2; fillStats.underground++; }
+      else if (!allAirInterior) { mode = 1; fillStats.cavity++; }
+      else fillStats.rooms++;
+      if (mode) { for (const ci of cells) fillMode[ci] = mode; fillStats.cells += cells.length; }
+    }
+    console.log('interior pass: components', fillStats.cavity + fillStats.underground + fillStats.rooms,
+      'cavities', fillStats.cavity, 'underground', fillStats.underground, 'rooms kept', fillStats.rooms, 'cells to fill', fillStats.cells);
+
+    // material inheritance: BFS from original blocks through filled cells
+    const dirtIdx = getMatIndex('Dirt');
+    const stoneIdx = getMatIndex('Stone');
+    const fmat = new Int32Array(cellCount).fill(-1);
+    const fdist = new Int32Array(cellCount).fill(-1);
+    const bq = [];
+    for (let i = 0; i < cellCount; i++) if (grid[i] !== -1) { fdist[i] = 0; bq.push(i); }
+    const inherit = (mm) => {
+      const id = matList[mm].id;
+      if (id === 'Grass_Block' || id === 'Farmland' || matList[mm].kind === 'stairs' || matList[mm].kind === 'door') return dirtIdx;
+      if (['Grass', 'Poppy', 'Dandelion', 'Sunflower', 'Wheat', 'Carrot', 'Potato', 'Lily_Pad', 'Flower_Pot', 'Carpet', 'Oak_Leaves', 'Wall_Banner', 'Wall_Sign', 'Lever', 'Oak_Button', 'Stone_Button'].includes(id)) return dirtIdx;
+      return mm;
+    };
+    let bhead = 0;
+    while (bhead < bq.length) {
+      const ci = bq[bhead++];
+      const d = fdist[ci];
+      const srcMat = grid[ci] !== -1 ? grid[ci] : fmat[ci];
+      const y = Math.floor(ci / (nx * nz)), rem = ci - y * nx * nz, z = Math.floor(rem / nx), x = rem - z * nx;
+      for (const [dx, dy, dz] of N6) {
+        const ax = x + dx, ay = y + dy, az = z + dz;
+        if (ax < 0 || ay < 0 || az < 0 || ax >= nx || ay >= ny || az >= nz) continue;
+        const ni = idxOf(ax, ay, az);
+        if (fillMode[ni] === 0 || fdist[ni] !== -1) continue;
+        fdist[ni] = d + 1;
+        let mm = inherit(srcMat);
+        if (fillMode[ni] === 2 && d + 1 > 2) mm = stoneIdx;
+        fmat[ni] = mm;
+        bq.push(ni);
+      }
+    }
+    let applied = 0;
+    for (let i = 0; i < cellCount; i++) {
+      if (fillMode[i] && fmat[i] >= 0) { grid[i] = fmat[i]; applied++; }
+    }
+    console.log('interior filled blocks', applied);
+  }
 
   // ───────── states ─────────
 
@@ -672,6 +812,13 @@ function main() {
     while (n > 0x7f) { out.push((n & 0x7f) | 0x80); n >>>= 7; }
     out.push(n & 0x7f);
   }
+
+  const filledTotal = (() => { let n = 0; for (let i = 0; i < cellCount; i++) if (grid[i] >= 0) n++; return n; })();
+  // per level occupancy (sanity check that the build is upright)
+  const lvl = new Int32Array(ny);
+  for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) if (grid[idxOf(x, y, z)] >= 0) lvl[y]++;
+  const lvlTop = [...lvl].map((c, y) => [y, c]).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  console.log('densest levels (y:blocks):', lvlTop.map(e => e[0] + ':' + e[1]).join(' '));
 
   const dataBytes = [];
   const typePalette = new Map();
@@ -811,7 +958,8 @@ function main() {
   // report
   const lines = [];
   lines.push(`grid: ${nx} x ${ny} x ${nz} (W x H x L)`);
-  lines.push(`blocks placed: ${filled}`);
+  lines.push(`blocks placed: ${filled} (edges from mesh), ${filledTotal} after interior fill`);
+  lines.push(`interior: cavities filled ${fillStats.cavity}, underground filled ${fillStats.underground}, rooms kept ${fillStats.rooms}`);
   lines.push(`unit size (model units per block): ${unit}`);
   lines.push(`palette entries: ${paletteArr.length}`);
   lines.push('');
