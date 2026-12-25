@@ -175,7 +175,7 @@ function main() {
     for (const prim of mesh.primitives) {
       const pos = read(prim.attributes.POSITION);
       const idx = read(prim.indices);
-      const matName = prim.material !== undefined ? json.materials[prim.material].name : 'unknown';
+      const matName = (mesh.name || node.name || (prim.material !== undefined ? json.materials[prim.material].name : 'unknown'));
       const count = pos.length / 3;
       if (!identity) {
         for (let i = 0; i < count; i++) {
@@ -258,18 +258,25 @@ function main() {
   const uniq = [];
   for (let i = 0; i < rounded.length; i++) if (!uniq.length || rounded[i] - uniq[uniq.length - 1] > 0.0004) uniq.push(rounded[i]);
   const guess = pExt[bigAxis] / 200;
-  const hist = new Map();
-  for (let i = 1; i < uniq.length; i++) {
-    const g = uniq[i] - uniq[i - 1];
-    if (g < guess * 0.4 || g > guess * 1.6) continue;
-    const key = Math.round(g * 10000);
-    hist.set(key, (hist.get(key) || 0) + 1);
-  }
   console.log('uniq sample (first 20, in blocks of guess):', uniq.slice(0, 20).map(v => (v / guess).toFixed(2)).join(' '));
-  console.log('gap hist top:', [...hist.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(e => (e[0] / 10000 / guess).toFixed(3) + 'x' + e[1]).join(' '));
-  let unit0 = guess, bestC = 0;
-  for (const [k, c] of hist) if (c > bestC) { bestC = c; unit0 = k / 10000; }
-  console.log('unit guess', guess, 'unit0', unit0, 'count', bestC, 'uniq', uniq.length);
+  // scan candidate units: pick the largest u with near-max multiple-hit score
+  const lo = guess * 0.55, hi = guess * 1.45;
+  const steps = 900;
+  const scores = [];
+  let maxScore = 0;
+  for (let si = 0; si <= steps; si++) {
+    const u = lo + (hi - lo) * si / steps;
+    let sc = 0;
+    for (const v of uniq) {
+      const r = v / u;
+      if (Math.abs(r - Math.round(r)) < 0.02) sc++;
+    }
+    scores.push([u, sc]);
+    if (sc > maxScore) maxScore = sc;
+  }
+  let unit0 = lo;
+  for (const [u, sc] of scores) if (sc >= maxScore * 0.93 && u > unit0) unit0 = u;
+  console.log('unit scan: maxScore', maxScore, 'of', uniq.length, 'unit0', unit0);
 
   // least-squares refine: v = o + k*u
   let u = unit0, o = 0;
@@ -284,7 +291,9 @@ function main() {
     if (n < 10) break;
     const den = skk - (sk * sk) / n;
     if (Math.abs(den) < 1e-9) break;
-    u = (skv - sk * sv / n) / den;
+    const uNew = (skv - sk * sv / n) / den;
+    if (!(uNew > unit0 * 0.98 && uNew < unit0 * 1.02)) break;
+    u = uNew;
     o = (sv - u * sk) / n;
   }
   const unit = u;
