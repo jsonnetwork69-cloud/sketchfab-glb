@@ -7,6 +7,106 @@ const zlib = require('zlib');
 const GLB_PATH = process.argv[2];
 const OUT_PATH = process.argv[3] || 'out.schem';
 const REPORT_PATH = process.argv[4] || null;
+const TEX_PATH = process.argv[5] || null;
+
+// ───────────────────────── atlas colour sampling ─────────────────────────
+
+const COLORABLE = {
+  Wool: (c) => `${c}_wool`,
+  Carpet: (c) => `${c}_carpet`,
+  Concrete: (c) => `${c}_concrete`,
+  Stained_Glass: (c) => `${c}_stained_glass`,
+  Stained_Glass_Pane: (c) => `${c}_stained_glass_pane`,
+  Colored_Terracotta: (c) => `${c}_terracotta`,
+  Wall_Banner: (c) => `${c}_wall_banner`,
+};
+
+const PAL_WOOL = {
+  white: [234, 236, 237], orange: [240, 118, 19], magenta: [189, 68, 179], light_blue: [58, 175, 217],
+  yellow: [248, 198, 39], lime: [112, 185, 25], pink: [237, 141, 172], gray: [62, 68, 71],
+  light_gray: [142, 142, 134], cyan: [21, 137, 145], purple: [121, 42, 172], blue: [53, 57, 157],
+  brown: [114, 71, 40], green: [84, 109, 27], red: [161, 39, 34], black: [20, 21, 25],
+};
+const PAL_CONCRETE = {
+  white: [207, 213, 214], orange: [224, 97, 0], magenta: [169, 48, 159], light_blue: [35, 137, 198],
+  yellow: [241, 175, 21], lime: [94, 168, 24], pink: [213, 101, 142], gray: [54, 57, 61],
+  light_gray: [125, 125, 115], cyan: [21, 119, 136], purple: [100, 31, 156], blue: [44, 46, 143],
+  brown: [96, 59, 31], green: [73, 91, 36], red: [142, 32, 32], black: [8, 10, 15],
+};
+const PAL_TERRACOTTA = {
+  white: [209, 178, 161], orange: [161, 83, 37], magenta: [149, 88, 108], light_blue: [113, 108, 137],
+  yellow: [186, 133, 35], lime: [103, 117, 52], pink: [161, 78, 78], gray: [57, 42, 35],
+  light_gray: [135, 106, 97], cyan: [86, 91, 91], purple: [118, 70, 86], blue: [74, 59, 91],
+  brown: [77, 51, 35], green: [76, 83, 42], red: [143, 61, 46], black: [37, 23, 16],
+};
+function colorPaletteFor(matId) {
+  if (matId === 'Concrete') return PAL_CONCRETE;
+  if (matId === 'Colored_Terracotta') return PAL_TERRACOTTA;
+  return PAL_WOOL;
+}
+function nearestColor(rgb, pal) {
+  let best = 'white', bd = Infinity;
+  for (const [name, c] of Object.entries(pal)) {
+    const d = (rgb[0] - c[0]) ** 2 + (rgb[1] - c[1]) ** 2 + (rgb[2] - c[2]) ** 2;
+    if (d < bd) { bd = d; best = name; }
+  }
+  return best;
+}
+
+function loadPNG(p) {
+  const buf = fs.readFileSync(p);
+  let off = 8, w = 0, h = 0, bitDepth = 8, colorType = 6;
+  const idat = [];
+  while (off + 8 <= buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.toString('ascii', off + 4, off + 8);
+    const data = buf.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') { w = data.readUInt32BE(0); h = data.readUInt32BE(4); bitDepth = data[8]; colorType = data[9]; }
+    else if (type === 'IDAT') idat.push(data);
+    else if (type === 'IEND') break;
+    off += 12 + len;
+  }
+  if (bitDepth !== 8) throw new Error('unsupported bit depth ' + bitDepth);
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : colorType === 0 ? 1 : colorType === 4 ? 2 : 0;
+  if (!channels) throw new Error('unsupported color type ' + colorType);
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const stride = w * channels;
+  const out = Buffer.alloc(w * h * channels);
+  let prev = Buffer.alloc(stride);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)];
+    const line = raw.subarray(y * (stride + 1) + 1, y * (stride + 1) + 1 + stride);
+    const cur = Buffer.alloc(stride);
+    for (let x = 0; x < stride; x++) {
+      const a = x >= channels ? cur[x - channels] : 0;
+      const b = prev[x];
+      const c = x >= channels ? prev[x - channels] : 0;
+      let v = line[x];
+      if (f === 1) v = (v + a) & 255;
+      else if (f === 2) v = (v + b) & 255;
+      else if (f === 3) v = (v + ((a + b) >> 1)) & 255;
+      else if (f === 4) {
+        const pp = a + b - c;
+        const pa = Math.abs(pp - a), pb = Math.abs(pp - b), pc = Math.abs(pp - c);
+        v = (v + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c)) & 255;
+      }
+      cur[x] = v;
+    }
+    cur.copy(out, y * stride);
+    prev = cur;
+  }
+  return { width: w, height: h, channels, data: out };
+}
+
+let atlas = null;
+if (TEX_PATH) {
+  try {
+    atlas = loadPNG(TEX_PATH);
+    console.log('atlas loaded', atlas.width, 'x', atlas.height, 'ch', atlas.channels);
+  } catch (e) {
+    console.log('atlas failed:', e.message);
+  }
+}
 
 // ───────────────────────── material table ─────────────────────────
 
@@ -175,6 +275,7 @@ function main() {
     for (const prim of mesh.primitives) {
       const pos = read(prim.attributes.POSITION);
       const idx = read(prim.indices);
+      const uv = prim.attributes.TEXCOORD_0 !== undefined ? read(prim.attributes.TEXCOORD_0) : null;
       const matName = (mesh.name || node.name || (prim.material !== undefined ? json.materials[prim.material].name : 'unknown'));
       const count = pos.length / 3;
       if (!identity) {
@@ -185,7 +286,7 @@ function main() {
           pos[i * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
         }
       }
-      prims.push({ pos, idx, matName: String(matName), name: mesh.name || node.name || '', matIndex: prim.material });
+      prims.push({ pos, idx, uv, matName: String(matName), name: mesh.name || node.name || '', matIndex: prim.material });
     }
   }
   console.log('primitives', prims.length);
@@ -473,14 +574,19 @@ function main() {
   const EPS = 1e-4;
   let triCount = 0, nonAxis = 0;
 
+  const colorAcc = new Map(); // cellIdx -> [r,g,b,w]
+  const matIdColorable = (mm) => Object.prototype.hasOwnProperty.call(COLORABLE, matList[mm].id);
+
   for (const p of prims) {
     const pos = p.pos, idx = p.idx;
     const m = getMatIndex(p.matName);
     const kind = matList[m].kind;
     const isSpecial = kind === 'stairs' || kind === 'slab' || kind === 'door' || kind === 'trapdoor';
+    const wantsColor = atlas && p.uv && matIdColorable(m);
 
     for (let t = 0; t < idx.length; t += 3) {
-      const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+      const va = idx[t], vb = idx[t + 1], vc = idx[t + 2];
+      const a = va * 3, b = vb * 3, c = vc * 3;
       const A = blockCoords(pos[a], pos[a + 1], pos[a + 2]);
       const B = blockCoords(pos[b], pos[b + 1], pos[b + 2]);
       const C = blockCoords(pos[c], pos[c + 1], pos[c + 2]);
@@ -543,6 +649,17 @@ function main() {
           cell[b1] = j;
           if (cell[0] < 0 || cell[1] < 0 || cell[2] < 0 || cell[0] >= nx || cell[1] >= ny || cell[2] >= nz) continue;
           const ci = idxOf(cell[0], cell[1], cell[2]);
+          if (wantsColor) {
+            const uu = (p.uv[va * 2] + p.uv[vb * 2] + p.uv[vc * 2]) / 3;
+            const vv = (p.uv[va * 2 + 1] + p.uv[vb * 2 + 1] + p.uv[vc * 2 + 1]) / 3;
+            const x2 = Math.min(atlas.width - 1, Math.max(0, Math.floor(uu * atlas.width)));
+            const y2 = Math.min(atlas.height - 1, Math.max(0, Math.floor(vv * atlas.height)));
+            const off = (y2 * atlas.width + x2) * atlas.channels;
+            const wgt = nl * 0.5;
+            let acc = colorAcc.get(ci);
+            if (!acc) { acc = [0, 0, 0, 0]; colorAcc.set(ci, acc); }
+            acc[0] += atlas.data[off] * wgt; acc[1] += atlas.data[off + 1] * wgt; acc[2] += atlas.data[off + 2] * wgt; acc[3] += wgt;
+          }
           if (!setCell(ci, m)) continue;
 
           if (isSpecial) {
@@ -836,6 +953,7 @@ function main() {
   airStateIdx = 0;
 
   const counts = new Map();
+  const colorCounts = new Map();
   let filled = 0;
 
   for (let y = 0; y < ny; y++) {
@@ -848,16 +966,26 @@ function main() {
         const mat = matList[m];
         const fi = faceInfo.get(ci);
         let state;
+        let baseName = mat.state;
+        if (COLORABLE[mat.id]) {
+          let col = 'white';
+          const acc = colorAcc.get(ci);
+          if (acc && acc[3] > 0) {
+            col = nearestColor([acc[0] / acc[3], acc[1] / acc[3], acc[2] / acc[3]], colorPaletteFor(mat.id));
+          }
+          baseName = COLORABLE[mat.id](col);
+          colorCounts.set(baseName, (colorCounts.get(baseName) || 0) + 1);
+        }
         switch (mat.kind) {
-          case 'stairs': state = stairState(mat.state, fi); break;
-          case 'slab': state = slabState(mat.state, fi); break;
-          case 'door': state = doorState(mat.state, fi, x, y, z); break;
-          case 'trapdoor': state = trapdoorState(mat.state, fi); break;
-          case 'gate': state = `${mat.state}[facing=north,in_wall=false,open=false,powered=false]`; break;
-          case 'fence': state = connectedState(mat.state, 'fence', x, y, z, ''); break;
-          case 'pane': state = connectedState(mat.state, 'pane', x, y, z, 'pane'); break;
-          case 'wall': state = connectedState(mat.state, 'wall', x, y, z, 'up=false,waterlogged=false'); break;
-          default: state = mat.state.includes('[') ? mat.state : `${mat.state}[]`.replace('[]', '');
+          case 'stairs': state = stairState(baseName, fi); break;
+          case 'slab': state = slabState(baseName, fi); break;
+          case 'door': state = doorState(baseName, fi, x, y, z); break;
+          case 'trapdoor': state = trapdoorState(baseName, fi); break;
+          case 'gate': state = `${baseName}[facing=north,in_wall=false,open=false,powered=false]`; break;
+          case 'fence': state = connectedState(baseName, 'fence', x, y, z, ''); break;
+          case 'pane': state = connectedState(baseName, 'pane', x, y, z, 'pane'); break;
+          case 'wall': state = connectedState(baseName, 'wall', x, y, z, 'up=false,waterlogged=false'); break;
+          default: state = baseName.includes('[') ? baseName : `${baseName}[]`.replace('[]', '');
         }
         counts.set(mat.id, (counts.get(mat.id) || 0) + 1);
         varintBytes(palIndex(state), dataBytes);
@@ -965,6 +1093,9 @@ function main() {
   lines.push('');
   lines.push('palette sample:');
   for (const s of paletteArr.slice(0, 45)) lines.push('  ' + s);
+  lines.push('');
+  lines.push('colors recovered:');
+  for (const [name, c] of [...colorCounts.entries()].sort((a, b) => b[1] - a[1])) lines.push(`  ${name}: ${c}`);
   lines.push('');
   lines.push('top materials:');
   for (const [name, c] of [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40)) lines.push(`  ${name}: ${c}`);

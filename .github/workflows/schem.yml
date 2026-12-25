@@ -4,9 +4,12 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 env:
   MODEL_UID: '958f8c410b954637a605c3306a5b15dd'
-  OUT_NAME: red_medieval_v2
+  OUT_NAME: red_medieval_v3
 
 jobs:
   schem:
@@ -42,7 +45,10 @@ jobs:
         run: node download.js "$MODEL_UID" "$GITHUB_WORKSPACE/$OUT_NAME.glb"
 
       - name: Build schematic
-        run: node --max-old-space-size=6144 .github/scripts/schem.js "$OUT_NAME.glb" "$OUT_NAME.schem" report.txt
+        run: |
+          TEX=$(ls tool/.cache/$MODEL_UID/textures/*_clean.png | head -n1)
+          echo "atlas: $TEX"
+          node --max-old-space-size=6144 .github/scripts/schem.js "$OUT_NAME.glb" "$OUT_NAME.schem" report.txt "$TEX"
 
       - name: Show report
         run: cat report.txt
@@ -54,6 +60,15 @@ jobs:
             ${{ env.OUT_NAME }}.schem
             report.txt
           if-no-files-found: error
+
+      - name: Publish schematic to repo (for viewer URL)
+        run: |
+          mkdir -p out
+          cp "$OUT_NAME.schem" "out/$OUT_NAME.schem"
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add "out/$OUT_NAME.schem"
+          if git diff --cached --quiet; then echo "no change"; else git commit -m "Publish $OUT_NAME.schem"; git push; fi
 
       - name: Upload to gofile
         if: success()
