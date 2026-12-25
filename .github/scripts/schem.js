@@ -185,10 +185,17 @@ function main() {
           pos[i * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
         }
       }
-      prims.push({ pos, idx, matName: String(matName), name: mesh.name || node.name || '' });
+      prims.push({ pos, idx, matName: String(matName), name: mesh.name || node.name || '', matIndex: prim.material });
     }
   }
   console.log('primitives', prims.length);
+  {
+    const mh = new Map();
+    for (const p of prims) mh.set(p.matName, (mh.get(p.matName) || 0) + 1);
+    console.log('prim material histogram (top 8):', [...mh.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(e => e[0] + ':' + e[1]).join(' '), 'distinct=', mh.size);
+    console.log('gltf material names (first 5):', json.materials.slice(0, 5).map(m => m.name).join(','));
+    console.log('prim material idx (first 8):', prims.slice(0, 8).map(p => p.matIndex).join(','));
+  }
 
   // bounds
   let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
@@ -258,6 +265,8 @@ function main() {
     const key = Math.round(g * 10000);
     hist.set(key, (hist.get(key) || 0) + 1);
   }
+  console.log('uniq sample (first 20, in blocks of guess):', uniq.slice(0, 20).map(v => (v / guess).toFixed(2)).join(' '));
+  console.log('gap hist top:', [...hist.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(e => (e[0] / 10000 / guess).toFixed(3) + 'x' + e[1]).join(' '));
   let unit0 = guess, bestC = 0;
   for (const [k, c] of hist) if (c > bestC) { bestC = c; unit0 = k / 10000; }
   console.log('unit guess', guess, 'unit0', unit0, 'count', bestC, 'uniq', uniq.length);
