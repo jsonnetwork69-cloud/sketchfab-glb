@@ -531,7 +531,11 @@ function main() {
 
   function blockCoords(x, y, z) {
     const r = rcoords(x, y, z);
-    return [(r[0] - origin[0]) / unit, (r[1] - origin[1]) / unit, (r[2] - origin[2]) / unit];
+    // snap to the 1/16 block grid (kills float drift; MC geometry lives on it)
+    const sx = Math.round((r[0] - origin[0]) / unit * 16) / 16;
+    const sy = Math.round((r[1] - origin[1]) / unit * 16) / 16;
+    const sz = Math.round((r[2] - origin[2]) / unit * 16) / 16;
+    return [sx, sy, sz];
   }
 
   // grid dims
