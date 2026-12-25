@@ -1,6 +1,7 @@
 name: Grab Sketchfab GLB
 
 on:
+  push:
   workflow_dispatch:
     inputs:
       uid:
