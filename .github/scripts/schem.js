@@ -326,7 +326,24 @@ function main() {
     }
   }
   function refine(samples, u0) {
-    let u = u0, o = 0;
+    // coarse 2D scan (unit x offset) to land in the right basin
+    const stride = Math.max(1, Math.floor(samples.length / 4000));
+    const sub = [];
+    for (let i = 0; i < samples.length; i += stride) sub.push(samples[i]);
+    let bestScore = -1, bu = u0, bo = 0;
+    for (let ui = -40; ui <= 40; ui++) {
+      const uu = unitEdge * (1 + ui * 0.002);
+      for (let oi = 0; oi < 24; oi++) {
+        const oo = uu * oi / 24;
+        let good = 0;
+        for (const v of sub) {
+          const r = (v - oo) / uu;
+          if (Math.abs(r - Math.round(r)) < 0.02) good++;
+        }
+        if (good > bestScore) { bestScore = good; bu = uu; bo = oo; }
+      }
+    }
+    let u = bu, o = bo;
     for (let it = 0; it < 10; it++) {
       let sk = 0, sv = 0, skk = 0, skv = 0, n = 0;
       for (const v of samples) {
@@ -338,7 +355,7 @@ function main() {
       const den = skk - sk * sk / n;
       if (Math.abs(den) < 1e-9) break;
       const un = (skv - sk * sv / n) / den;
-      if (!(un > u0 * 0.95 && un < u0 * 1.05)) break;
+      if (!(un > u0 * 0.9 && un < u0 * 1.1)) break;
       u = un;
       o = (sv - u * sk) / n;
     }
