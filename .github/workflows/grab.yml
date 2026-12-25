@@ -30,31 +30,37 @@ jobs:
 
       - name: Probe decryptor
         continue-on-error: true
-        run: node .github/scripts/probe.js
+        run: |
+          node .github/scripts/probe.js > /tmp/probe.log 2>&1 || true
+          tail -n 3 /tmp/probe.log
 
       - name: Disassemble wasm
-        if: always()
         continue-on-error: true
         run: |
           mkdir -p wa && cd wa && npm init -y >/dev/null && npm i --no-audit --no-fund wabt >/dev/null
           cd ..
-          NODE_PATH="$GITHUB_WORKSPACE/wa/node_modules" WAT_FUNCS=7,6,5,3,4 node .github/scripts/wat.js "$GITHUB_WORKSPACE/.cache/$MODEL_UID/decrypt.wasm"
+          NODE_PATH="$GITHUB_WORKSPACE/wa/node_modules" WAT_FUNCS=7 WAT_MAX=120 node .github/scripts/wat.js "$GITHUB_WORKSPACE/.cache/$MODEL_UID/decrypt.wasm" | grep -v '^(export' | head -n 200
 
       - name: Clone downloader
+        if: false
         run: git clone --depth 1 https://github.com/mysty0/sketchfab_downloader tool
 
       - name: Install deps
+        if: false
         working-directory: tool
         run: npm install --no-audit --no-fund
 
       - name: Download and convert
+        if: false
         working-directory: tool
         run: node download.js "$MODEL_UID" "$GITHUB_WORKSPACE/$OUT_NAME"
 
       - name: Show result
+        if: false
         run: ls -la "$OUT_NAME"
 
       - uses: actions/upload-artifact@v4
+        if: false
         with:
           name: glb
           path: ${{ env.OUT_NAME }}

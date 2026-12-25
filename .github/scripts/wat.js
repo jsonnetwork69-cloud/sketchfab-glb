@@ -15,6 +15,7 @@ async function main() {
   const imports = lines.filter(l => l.includes('(import '));
   console.log('imports:'); for (const l of imports) console.log(' ', l.trim());
   const want = (process.env.WAT_FUNCS || '7').split(',');
+  const maxLines = Number(process.env.WAT_MAX || 150);
   for (const n of want) {
     const start = lines.findIndex(l => l.includes(`(func (;${n};)`));
     if (start < 0) { console.log('func', n, 'not found'); continue; }
@@ -26,7 +27,8 @@ async function main() {
       if (depth <= 0 && i > start) { end = i; break; }
     }
     console.log(`\n==== func ${n} (lines ${start}-${end}) ====`);
-    console.log(lines.slice(start, Math.min(end + 1, start + 220)).join('\n'));
+    console.log(lines.slice(start, Math.min(end + 1, start + maxLines)).join('\n'));
+    if (end - start >= maxLines) console.log(`... truncated, ${end - start - maxLines} more lines`);
   }
 }
 
