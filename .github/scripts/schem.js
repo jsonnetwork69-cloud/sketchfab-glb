@@ -128,6 +128,7 @@ function loadPNG(p) {
 }
 
 let atlas = null;
+const diagLines = [];
 if (TEX_PATH) {
   try {
     atlas = loadPNG(TEX_PATH);
@@ -320,8 +321,7 @@ function main() {
   }
   console.log('primitives', prims.length);
   if (atlas) {
-    let checked = 0;
-    for (const p of prims) {
+    let checked = 0;    for (const p of prims) {
       if (!p.uv || checked >= 3) continue;
       if (!/Oak_Leaves|Wool|Terracotta/.test(p.matName)) continue;
       checked++;
@@ -540,6 +540,30 @@ function main() {
   const nz = Math.round(pExt[2] / unit);
   console.log('grid', nx, ny, nz, 'cells', nx * ny * nz);
   if (nx * ny * nz > 80000000) throw new Error('grid too large');
+
+  // diag: block-unit bbox and coordinate fractions of selected prims
+  {
+    const seen = new Set();
+    for (const p of prims) {
+      if (!/Stairs|Oak_Planks|Stone_Slab|Oak_Slab|Oak_Trapdoor/.test(p.matName)) continue;
+      if (seen.has(p.matName)) continue;
+      seen.add(p.matName);
+      const mnb = [9, 9, 9], mxb = [-9, -9, -9];
+      const fracHist = [new Map(), new Map(), new Map()];
+      for (let i = 0; i < p.pos.length; i += 3) {
+        const cc = blockCoords(p.pos[i], p.pos[i + 1], p.pos[i + 2]);
+        for (let a = 0; a < 3; a++) {
+          if (cc[a] < mnb[a]) mnb[a] = cc[a];
+          if (cc[a] > mxb[a]) mxb[a] = cc[a];
+          const fr = Math.round((cc[a] - Math.floor(cc[a])) * 16) / 16;
+          fracHist[a].set(fr, (fracHist[a].get(fr) || 0) + 1);
+        }
+      }
+      const top = fracHist.map(m => [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4).map(e => e[0].toFixed(2)).join('/')).join(' | ');
+      console.log(`bbox ${p.matName}: min ${mnb.map(v => v.toFixed(3)).join(',')} max ${mxb.map(v => v.toFixed(3)).join(',')} frac ${top}`);
+      diagLines.push(`bbox ${p.matName}: min ${mnb.map(v => v.toFixed(3)).join(',')} max ${mxb.map(v => v.toFixed(3)).join(',')} frac ${top}`);
+    }
+  }
 
   const cellCount = nx * ny * nz;
   const grid = new Int16Array(cellCount).fill(-1); // material index
@@ -1164,6 +1188,9 @@ function main() {
   lines.push('');
   lines.push('palette sample:');
   for (const s of paletteArr.slice(0, 45)) lines.push('  ' + s);
+  lines.push('');
+  lines.push('diagnostics:');
+  for (const d of diagLines.slice(0, 12)) lines.push('  ' + d);
   lines.push('');
   lines.push(`masks: ops ${maskOps}, faceInfo entries ${faceInfo.size}, stairs that fell back to default ${stairDefault}`);
   lines.push('');

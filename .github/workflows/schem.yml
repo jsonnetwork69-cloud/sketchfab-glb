@@ -52,7 +52,7 @@ jobs:
 
       - name: Show report
         run: |
-          grep -E "uv diag|sample |atlas|color cells|color sample|densest|interior pass|interior filled|enclosed" build.log | head -n 40
+          grep -E "uv diag|sample |atlas|color cells|color sample|densest|interior pass|interior filled|enclosed|bbox " build.log | head -n 40
           cat report.txt
 
       - uses: actions/upload-artifact@v4
