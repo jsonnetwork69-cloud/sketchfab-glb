@@ -48,10 +48,12 @@ jobs:
         run: |
           TEX=$(ls tool/.cache/$MODEL_UID/textures/*_clean.png | head -n1)
           echo "atlas: $TEX"
-          node --max-old-space-size=6144 .github/scripts/schem.js "$OUT_NAME.glb" "$OUT_NAME.schem" report.txt "$TEX"
+          node --max-old-space-size=6144 .github/scripts/schem.js "$OUT_NAME.glb" "$OUT_NAME.schem" report.txt "$TEX" | tee build.log | tail -n 8
 
       - name: Show report
-        run: cat report.txt
+        run: |
+          grep -E "uv diag|sample |atlas|color cells|color sample|densest|interior pass|interior filled|enclosed" build.log | head -n 40
+          cat report.txt
 
       - uses: actions/upload-artifact@v4
         with:
