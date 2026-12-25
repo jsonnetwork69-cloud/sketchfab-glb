@@ -39,7 +39,7 @@ jobs:
         run: |
           mkdir -p wa && cd wa && npm init -y >/dev/null && npm i --no-audit --no-fund wabt >/dev/null
           cd ..
-          NODE_PATH="$GITHUB_WORKSPACE/wa/node_modules" WAT_FUNCS=5,6,7,8,9,10,11 WAT_MAX=260 node .github/scripts/wat.js "$GITHUB_WORKSPACE/.cache/$MODEL_UID/decrypt.wasm" | grep -v '^(export'
+          NODE_PATH="$GITHUB_WORKSPACE/wa/node_modules" WAT_FUNCS=5,6,7 WAT_MAX=70 WAT_TAIL=130 node .github/scripts/wat.js "$GITHUB_WORKSPACE/.cache/$MODEL_UID/decrypt.wasm" | grep -v '^(export'
 
       - name: Clone downloader
         if: false

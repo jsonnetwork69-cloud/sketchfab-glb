@@ -26,9 +26,11 @@ async function main() {
       depth += opens;
       if (depth <= 0 && i > start) { end = i; break; }
     }
-    console.log(`\n==== func ${n} (lines ${start}-${end}) ====`);
-    console.log(lines.slice(start, Math.min(end + 1, start + maxLines)).join('\n'));
-    if (end - start >= maxLines) console.log(`... truncated, ${end - start - maxLines} more lines`);
+    const full = lines.slice(start, end + 1);
+    const tail = Number(process.env.WAT_TAIL || 0);
+    const shown = tail > 0 ? full.slice(Math.max(0, full.length - tail)) : full.slice(0, maxLines);
+    console.log(`\n==== func ${n} (${full.length} lines) ====`);
+    console.log(shown.join('\n'));
   }
 }
 
