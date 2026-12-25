@@ -1045,6 +1045,7 @@ function main() {
   const colorCounts = new Map();
   const stairStats = new Map();
   const stairFiSamples = [];
+  const stairMaskCombos = new Map();
   let filled = 0;
 
   for (let y = 0; y < ny; y++) {
@@ -1081,6 +1082,12 @@ function main() {
         counts.set(mat.id, (counts.get(mat.id) || 0) + 1);
         if (mat.kind === 'stairs') {
           if (stairFiSamples.length < 6) stairFiSamples.push(fi ? JSON.stringify(fi) : 'undefined');
+          if (fi) {
+            const ck = `t1=${COUNT(fi.t1)} b0=${COUNT(fi.b0)} t05=${COUNT(fi.t05)} b05=${COUNT(fi.b05)}`;
+            stairMaskCombos.set(ck, (stairMaskCombos.get(ck) || 0) + 1);
+          } else {
+            stairMaskCombos.set('no-fi', (stairMaskCombos.get('no-fi') || 0) + 1);
+          }
           const mf = state.match(/facing=(\w+),half=(\w+),shape=(\w+)/);
           if (mf) {
             const k = `${mf[1]}/${mf[2]}/${mf[3]}`;
@@ -1201,6 +1208,7 @@ function main() {
   lines.push('stair states (facing/half/shape): ' + [...stairStats.entries()].sort((a, b) => b[1] - a[1]).map(e => `${e[0]}=${e[1]}`).join(' '));
   lines.push('');
   lines.push('stair fi samples: ' + stairFiSamples.join(' | '));
+  lines.push('stair mask combos: ' + [...stairMaskCombos.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(e => e[0] + ' x' + e[1]).join(' || '));
   lines.push('');
   lines.push('colors recovered:');
   for (const [name, c] of [...colorCounts.entries()].sort((a, b) => b[1] - a[1])) lines.push(`  ${name}: ${c}`);
