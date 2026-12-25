@@ -290,6 +290,29 @@ function main() {
     }
   }
   console.log('primitives', prims.length);
+  if (atlas) {
+    let checked = 0;
+    for (const p of prims) {
+      if (!p.uv || checked >= 3) continue;
+      if (!/Oak_Leaves|Wool|Terracotta/.test(p.matName)) continue;
+      checked++;
+      const uv = p.uv;
+      let umin = 9, umax = -9, vmin = 9, vmax = -9;
+      for (let i = 0; i < uv.length; i += 2) {
+        umin = Math.min(umin, uv[i]); umax = Math.max(umax, uv[i]);
+        vmin = Math.min(vmin, uv[i + 1]); vmax = Math.max(vmax, uv[i + 1]);
+      }
+      console.log(`uv diag ${p.matName}: range u[${umin.toFixed(3)},${umax.toFixed(3)}] v[${vmin.toFixed(3)},${vmax.toFixed(3)}] n=${uv.length / 2}`);
+      for (let k = 0; k < 4; k++) {
+        const u = uv[k * 2], v = uv[k * 2 + 1];
+        const x = Math.min(atlas.width - 1, Math.max(0, Math.floor(u * atlas.width)));
+        const y = Math.min(atlas.height - 1, Math.max(0, Math.floor(v * atlas.height)));
+        const off = (y * atlas.width + x) * atlas.channels;
+        console.log(`   sample (${u.toFixed(3)},${v.toFixed(3)}) -> px ${x},${y} rgb ${atlas.data[off]},${atlas.data[off + 1]},${atlas.data[off + 2]}`);
+      }
+    }
+    console.log('uv diag prims checked', checked);
+  }
   {
     const mh = new Map();
     for (const p of prims) mh.set(p.matName, (mh.get(p.matName) || 0) + 1);
@@ -693,7 +716,14 @@ function main() {
       }
     }
   }
-  console.log('triangles', triCount, 'non-axis', nonAxis);
+  console.log('triangles', triCount, 'non-axis', nonAxis, 'color cells', colorAcc.size);
+  if (colorAcc.size) {
+    let shown = 0;
+    for (const [ci, acc] of colorAcc) {
+      if (shown++ >= 5) break;
+      console.log('  color sample cell', ci, 'avg rgb', (acc[0] / acc[3]).toFixed(0), (acc[1] / acc[3]).toFixed(0), (acc[2] / acc[3]).toFixed(0), 'w', acc[3].toFixed(2));
+    }
+  }
 
   // ───────── reconstruct hidden interior ─────────
   const N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
