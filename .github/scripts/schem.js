@@ -1016,6 +1016,7 @@ function main() {
   const counts = new Map();
   const colorCounts = new Map();
   const stairStats = new Map();
+  const stairFiSamples = [];
   let filled = 0;
 
   for (let y = 0; y < ny; y++) {
@@ -1051,6 +1052,7 @@ function main() {
         }
         counts.set(mat.id, (counts.get(mat.id) || 0) + 1);
         if (mat.kind === 'stairs') {
+          if (stairFiSamples.length < 6) stairFiSamples.push(fi ? JSON.stringify(fi) : 'undefined');
           const mf = state.match(/facing=(\w+),half=(\w+),shape=(\w+)/);
           if (mf) {
             const k = `${mf[1]}/${mf[2]}/${mf[3]}`;
@@ -1166,6 +1168,8 @@ function main() {
   lines.push(`masks: ops ${maskOps}, faceInfo entries ${faceInfo.size}, stairs that fell back to default ${stairDefault}`);
   lines.push('');
   lines.push('stair states (facing/half/shape): ' + [...stairStats.entries()].sort((a, b) => b[1] - a[1]).map(e => `${e[0]}=${e[1]}`).join(' '));
+  lines.push('');
+  lines.push('stair fi samples: ' + stairFiSamples.join(' | '));
   lines.push('');
   lines.push('colors recovered:');
   for (const [name, c] of [...colorCounts.entries()].sort((a, b) => b[1] - a[1])) lines.push(`  ${name}: ${c}`);
