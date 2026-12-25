@@ -26,7 +26,11 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+
+      - name: Probe decryptor
+        continue-on-error: true
+        run: node .github/scripts/probe.js
 
       - name: Clone downloader
         run: git clone --depth 1 https://github.com/mysty0/sketchfab_downloader tool
