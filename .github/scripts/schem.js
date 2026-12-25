@@ -873,6 +873,7 @@ function main() {
   const STAIR_INNER_TOP = { 0: ['south', 'inner_right'], 1: ['west', 'inner_right'], 2: ['east', 'inner_right'], 3: ['east', 'inner_left'] };
   const STAIR_OUTER_TOP = { 0: ['south', 'outer_right'], 1: ['west', 'outer_right'], 2: ['east', 'outer_right'], 3: ['east', 'outer_left'] };
 
+  let stairDefault = 0;
   function stairState(base, fi) {
     const t1 = fi ? fi.t1 : 0, b0 = fi ? fi.b0 : 0;
     let half = 'bottom', mask = t1, tableDir = 'bottom';
@@ -882,7 +883,7 @@ function main() {
       // fallback: whichever is partial
       if (COUNT(t1) > 0 && COUNT(t1) < 4) { half = 'bottom'; mask = t1; tableDir = 'bottom'; }
       else if (COUNT(b0) > 0 && COUNT(b0) < 4) { half = 'top'; mask = b0; tableDir = 'top'; }
-      else return `${base}[facing=north,half=bottom,shape=straight,waterlogged=false]`;
+      else { stairDefault++; return `${base}[facing=north,half=bottom,shape=straight,waterlogged=false]`; }
     }
     const n = COUNT(mask);
     let facing = 'north', shape = 'straight';
@@ -1161,6 +1162,8 @@ function main() {
   lines.push('');
   lines.push('palette sample:');
   for (const s of paletteArr.slice(0, 45)) lines.push('  ' + s);
+  lines.push('');
+  lines.push(`masks: ops ${maskOps}, faceInfo entries ${faceInfo.size}, stairs that fell back to default ${stairDefault}`);
   lines.push('');
   lines.push('stair states (facing/half/shape): ' + [...stairStats.entries()].sort((a, b) => b[1] - a[1]).map(e => `${e[0]}=${e[1]}`).join(' '));
   lines.push('');
