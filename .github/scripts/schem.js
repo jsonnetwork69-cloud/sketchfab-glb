@@ -224,60 +224,65 @@ function main() {
   if (permSign(perm) !== 1) perm = [others[1], up, others[0]];
   console.log('up axis', up, 'perm', perm.join(','));
 
-  // estimate unit size: largest spacing that divides nearly every coordinate
-  const allCoords = new Float64Array(totalCoords);
-  {
-    let o = 0;
-    for (const p of prims) { const pos = p.pos; for (let i = 0; i < pos.length; i++) allCoords[o++] = pos[i]; }
-  }
-  const sortedUnique = (() => {
-    const arr = Array.from(allCoords);
-    arr.sort((a, b) => a - b);
-    const out = [];
-    let last = -Infinity;
-    for (let i = 0; i < arr.length; i++) {
-      const v = arr[i];
-      if (v - last > 1e-4) { out.push(v); last = v; }
-    }
-    return out;
-  })();
-  const gapCount = new Map();
-  for (let i = 1; i < sortedUnique.length; i++) {
-    const g = Math.round((sortedUnique[i] - sortedUnique[i - 1]) * 10000) / 10000;
-    if (g > 1e-4) gapCount.set(g, (gapCount.get(g) || 0) + 1);
-  }
-  const candidates = [...gapCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(e => e[0]);
-  console.log('gap candidates', [...gapCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(e => e[0] + 'x' + e[1]).join(' '));
+  // estimate unit size from the spacing of block boundary planes
+  const pExt = [
+    mx[perm[0]] - mn[perm[0]],
+    mx[perm[1]] - mn[perm[1]],
+    mx[perm[2]] - mn[perm[2]],
+  ];
+  let bigAxis = 0;
+  for (let i = 1; i < 3; i++) if (pExt[i] > pExt[bigAxis]) bigAxis = i;
 
-  const sampleN = Math.min(allCoords.length, 50000);
-  const step = Math.max(1, Math.floor(allCoords.length / sampleN));
-  function multipleFraction(s) {
-    let good = 0, tot = 0;
-    for (let i = 0; i < allCoords.length; i += step) {
-      const r = allCoords[i] / s;
-      const f = Math.abs(r - Math.round(r));
-      if (f < 1e-3) good++;
-      tot++;
+  // collect unique coordinates (relative to min) along the big axis
+  const vals = [];
+  {
+    const totalV = { n: 0 };
+    for (const p of prims) totalV.n += p.pos.length / 3;
+    const stride = Math.max(1, Math.floor(totalV.n / 60000));
+    for (const p of prims) {
+      const pos = p.pos;
+      const vc = pos.length / 3;
+      for (let i = 0; i < vc; i += stride) {
+        vals.push(pos[i * 3 + perm[bigAxis]] - mn[perm[bigAxis]]);
+      }
     }
-    return good / tot;
   }
-  let unit = 0;
-  const valid = [];
-  for (const s of candidates) {
-    const frac = multipleFraction(s);
-    const dimsOk = ext.every(e => { const r = e / s; return Math.abs(r - Math.round(r)) < 0.02 && Math.round(r) > 0; });
-    console.log('  cand', s, 'frac', frac.toFixed(3), 'dimsOk', dimsOk);
-    if (frac >= 0.85 && dimsOk) { valid.push([s, frac]); }
+  const rounded = vals.map(v => Math.round(v * 100000) / 100000).sort((a, b) => a - b);
+  const uniq = [];
+  for (let i = 0; i < rounded.length; i++) if (!uniq.length || rounded[i] - uniq[uniq.length - 1] > 0.0004) uniq.push(rounded[i]);
+  const guess = pExt[bigAxis] / 200;
+  const hist = new Map();
+  for (let i = 1; i < uniq.length; i++) {
+    const g = uniq[i] - uniq[i - 1];
+    if (g < guess * 0.4 || g > guess * 1.6) continue;
+    const key = Math.round(g * 10000);
+    hist.set(key, (hist.get(key) || 0) + 1);
   }
-  valid.sort((a, b) => b[0] - a[0]);
-  if (valid.length) unit = valid[0][0];
-  console.log('unit', unit);
+  let unit0 = guess, bestC = 0;
+  for (const [k, c] of hist) if (c > bestC) { bestC = c; unit0 = k / 10000; }
+  console.log('unit guess', guess, 'unit0', unit0, 'count', bestC, 'uniq', uniq.length);
+
+  // least-squares refine: v = o + k*u
+  let u = unit0, o = 0;
+  for (let iter = 0; iter < 6; iter++) {
+    let sk = 0, sv = 0, skk = 0, skv = 0, n = 0;
+    for (let i = 0; i < vals.length; i += 7) {
+      const v = vals[i];
+      const k = Math.round((v - o) / u);
+      if (k <= 0) continue;
+      sk += k; sv += v; skk += k * k; skv += k * v; n++;
+    }
+    if (n < 10) break;
+    const den = skk - (sk * sk) / n;
+    if (Math.abs(den) < 1e-9) break;
+    u = (skv - sk * sv / n) / den;
+    o = (sv - u * sk) / n;
+  }
+  const unit = u;
+  console.log('unit', unit, 'offset', o, 'blocks per axis', pExt.map(e => (e / unit).toFixed(2)).join(','));
   if (!(unit > 0)) throw new Error('unit not found');
 
-  // sanity: extents in block units
-  const dimsF = ext.map(e => e / unit);
-  console.log('extent in blocks', dimsF.map(v => v.toFixed(3)).join(','));
-
+  mn[perm[bigAxis]] += o;
   const origin = mn;
   function toBlock(v, axis) { return (v - origin[axis]) / unit; }
   // permuted block coords: [ x, y, z ] with y up
