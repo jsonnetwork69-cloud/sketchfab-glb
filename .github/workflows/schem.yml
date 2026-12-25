@@ -1,0 +1,65 @@
+name: Model to Schematic
+
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  MODEL_UID: '958f8c410b954637a605c3306a5b15dd'
+  OUT_NAME: red_medieval
+
+jobs:
+  schem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Clone downloader
+        run: git clone --depth 1 https://github.com/mysty0/sketchfab_downloader tool
+
+      - name: Install deps
+        working-directory: tool
+        run: npm install --no-audit --no-fund
+
+      - name: Patch static key
+        run: |
+          KEY=$(node .github/scripts/getkey.js)
+          echo "static key: $KEY"
+          test ${#KEY} -eq 40
+          sed -i "s/77d92dd656ac3fdde472d5ba59747f42ac0ce217/$KEY/g" tool/download.js
+
+      - name: Download and convert to GLB
+        working-directory: tool
+        run: node download.js "$MODEL_UID" "$GITHUB_WORKSPACE/$OUT_NAME.glb"
+
+      - name: Build schematic
+        run: node --max-old-space-size=6144 .github/scripts/schem.js "$OUT_NAME.glb" "$OUT_NAME.schem" report.txt
+
+      - name: Show report
+        run: cat report.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: schematic
+          path: |
+            ${{ env.OUT_NAME }}.schem
+            report.txt
+          if-no-files-found: error
+
+      - name: Upload to gofile
+        if: success()
+        run: |
+          RESP=$(curl -s -X POST https://upload.gofile.io/uploadfile -F "file=@$OUT_NAME.schem")
+          echo "$RESP" | head -c 2000
+          echo
+          LINK=$(echo "$RESP" | jq -r '.data.downloadPage // empty')
+          echo "GOFILE_LINK=$LINK" >> $GITHUB_ENV
+          echo "### gofile link: $LINK" >> $GITHUB_STEP_SUMMARY
+
+      - name: Done
+        run: echo "link: $GOFILE_LINK"

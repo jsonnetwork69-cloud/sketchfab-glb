@@ -1,0 +1,734 @@
+// GLB -> Minecraft Sponge schematic (.schem, v2)
+// Usage: node schem.js model.glb out.schem [report.txt]
+
+const fs = require('fs');
+const zlib = require('zlib');
+
+const GLB_PATH = process.argv[2];
+const OUT_PATH = process.argv[3] || 'out.schem';
+const REPORT_PATH = process.argv[4] || null;
+
+// ───────────────────────── material table ─────────────────────────
+
+const SOLID = { kind: 'solid' };
+const TABLE = {
+  Cauldron: ['cauldron', SOLID],
+  Double_Oak_Slab: ['oak_slab[type=double]', SOLID],
+  Anvil: ['anvil[facing=north]', SOLID],
+  Bookshelf: ['bookshelf', SOLID],
+  Dark_Oak_Fence: ['dark_oak_fence', { kind: 'fence' }],
+  Iron_Door: ['iron_door', { kind: 'door' }],
+  Clay: ['clay', SOLID],
+  Red_Mushroom_Block: ['red_mushroom_block', SOLID],
+  Lever: ['lever[face=floor,facing=north,powered=false]', SOLID],
+  Obsidian: ['obsidian', SOLID],
+  Stained_Glass: ['white_stained_glass', SOLID],
+  Acacia_Door: ['acacia_door', { kind: 'door' }],
+  Stained_Glass_Pane: ['white_stained_glass_pane', { kind: 'pane' }],
+  Block_of_Coal: ['coal_block', SOLID],
+  Dark_Oak_Stairs: ['dark_oak_stairs', { kind: 'stairs' }],
+  Netherrack: ['netherrack', SOLID],
+  Ender_Chest: ['ender_chest[facing=north,waterlogged=false]', SOLID],
+  Stone: ['stone', SOLID],
+  Spruce_Stairs: ['spruce_stairs', { kind: 'stairs' }],
+  Potato: ['potatoes[age=7]', SOLID],
+  Oak_Button: ['oak_button[face=wall,facing=north,powered=false]', SOLID],
+  Grass_Block: ['grass_block[snowy=false]', SOLID],
+  Oak_Log: ['oak_log[axis=y]', SOLID],
+  Wool: ['white_wool', SOLID],
+  Piston: ['piston[facing=north]', SOLID],
+  Cobblestone_Wall: ['cobblestone_wall', { kind: 'wall' }],
+  Pumpkin: ['pumpkin', SOLID],
+  Dirt: ['dirt', SOLID],
+  'Redstone_Lamp_(active)': ['redstone_lamp[lit=true]', SOLID],
+  Oak_Leaves: ['oak_leaves[persistent=true]', SOLID],
+  Jungle_Fence: ['jungle_fence', { kind: 'fence' }],
+  Farmland: ['farmland[moisture=0]', SOLID],
+  Stone_Slab: ['stone_slab', { kind: 'slab' }],
+  Enchanting_Table: ['enchanting_table', SOLID],
+  Iron_Bars: ['iron_bars', { kind: 'pane' }],
+  Block_of_Quartz: ['quartz_block', SOLID],
+  Block_of_Redstone: ['redstone_block', SOLID],
+  Block_of_Gold: ['gold_block', SOLID],
+  Colored_Terracotta: ['terracotta', SOLID],
+  Brown_Mushroom_Block: ['brown_mushroom_block', SOLID],
+  Hopper: ['hopper[facing=down,enabled=true]', SOLID],
+  Nether_Brick_Fence: ['nether_brick_fence', { kind: 'fence' }],
+  Gravel: ['gravel', SOLID],
+  Jungle_Fence_Gate: ['jungle_fence_gate', { kind: 'gate' }],
+  Carpet: ['white_carpet', SOLID],
+  Oak_Trapdoor: ['oak_trapdoor', { kind: 'trapdoor' }],
+  Wall_Banner: ['white_wall_banner[facing=north]', SOLID],
+  Acacia_Log: ['acacia_log[axis=y]', SOLID],
+  Fence_Gate: ['oak_fence_gate', { kind: 'gate' }],
+  Spruce_Fence: ['spruce_fence', { kind: 'fence' }],
+  Hay_Bale: ['hay_block[axis=y]', SOLID],
+  Nether_Brick_Stairs: ['nether_brick_stairs', { kind: 'stairs' }],
+  Dark_Oak_Door: ['dark_oak_door', { kind: 'door' }],
+  Stone_Button: ['stone_button[face=wall,facing=north,powered=false]', SOLID],
+  Cobblestone_Stairs: ['cobblestone_stairs', { kind: 'stairs' }],
+  Iron_Trapdoor: ['iron_trapdoor', { kind: 'trapdoor' }],
+  Oak_Stairs: ['oak_stairs', { kind: 'stairs' }],
+  Cake: ['cake[bites=0]', SOLID],
+  Cobblestone: ['cobblestone', SOLID],
+  Carrot: ['carrots[age=7]', SOLID],
+  Stone_Bricks: ['stone_bricks', SOLID],
+  Stationary_Water: ['water[level=0]', SOLID],
+  Oak_Planks: ['oak_planks', SOLID],
+  Poppy: ['poppy', SOLID],
+  Nether_Portal: ['nether_portal[axis=x]', SOLID],
+  Dandelion: ['dandelion', SOLID],
+  Oak_Slab: ['oak_slab', { kind: 'slab' }],
+  Mossy_Cobblestone: ['mossy_cobblestone', SOLID],
+  Sunflower: ['sunflower[half=lower]', SOLID],
+  Grass: ['short_grass', SOLID],
+  Soul_Sand: ['soul_sand', SOLID],
+  Trapped_Chest: ['trapped_chest[facing=north,type=single]', SOLID],
+  Nether_Brick: ['nether_bricks', SOLID],
+  Concrete: ['white_concrete', SOLID],
+  Spruce_Door: ['spruce_door', { kind: 'door' }],
+  Oak_Door: ['oak_door', { kind: 'door' }],
+  Infested_Stone: ['infested_stone', SOLID],
+  Double_Stone_Slab: ['stone_slab[type=double]', SOLID],
+  Quartz_Stairs: ['quartz_stairs', { kind: 'stairs' }],
+  Jungle_Stairs: ['jungle_stairs', { kind: 'stairs' }],
+  Stone_Brick_Stairs: ['stone_brick_stairs', { kind: 'stairs' }],
+  Flower_Pot: ['flower_pot', SOLID],
+  Dispenser: ['dispenser[facing=north,triggered=false]', SOLID],
+  Wall_Sign: ['oak_wall_sign[facing=north,waterlogged=false]', SOLID],
+  Chest: ['chest[facing=north,type=single,waterlogged=false]', SOLID],
+  Fence: ['oak_fence', { kind: 'fence' }],
+  Wheat: ['wheat[age=7]', SOLID],
+  Spruce_Fence_Gate: ['spruce_fence_gate', { kind: 'gate' }],
+  Lily_Pad: ['lily_pad', SOLID],
+  Note_Block: ['note_block[instrument=harp,note=0,powered=false]', SOLID],
+};
+
+const unmatched = new Set();
+
+function lookupMaterial(name) {
+  if (TABLE[name]) return { id: name, state: TABLE[name][0], ...TABLE[name][1] };
+  unmatched.add(name);
+  return { id: name, state: name.toLowerCase(), kind: 'solid' };
+}
+
+// ───────────────────────── GLB reading ─────────────────────────
+
+function readGLB(p) {
+  const buf = fs.readFileSync(p);
+  if (buf.readUInt32LE(0) !== 0x46546c67) throw new Error('not a glb');
+  let off = 12;
+  let json = null, bin = null;
+  while (off + 8 <= buf.length) {
+    const len = buf.readUInt32LE(off);
+    const type = buf.readUInt32LE(off + 4);
+    const data = buf.subarray(off + 8, off + 8 + len);
+    if (type === 0x4e4f534a) json = JSON.parse(data.toString('utf8'));
+    else if (type === 0x004e4942) bin = data;
+    off += 8 + len;
+  }
+  if (!json || !bin) throw new Error('glb missing chunks');
+  return { json, bin };
+}
+
+function makeAccessorReader(json, bin) {
+  const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+  const CS = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+  const NC = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+  return function read(index) {
+    const a = json.accessors[index];
+    const bv = json.bufferViews[a.bufferView];
+    const n = a.count * NC[a.type];
+    const cs = CS[a.componentType];
+    const base = (bv.byteOffset || 0) + (a.byteOffset || 0);
+    const out = new Float64Array(n);
+    for (let k = 0; k < n; k++) {
+      const p = base + k * cs;
+      switch (a.componentType) {
+        case 5126: out[k] = dv.getFloat32(p, true); break;
+        case 5125: out[k] = dv.getUint32(p, true); break;
+        case 5123: out[k] = dv.getUint16(p, true); break;
+        case 5121: out[k] = dv.getUint8(p); break;
+        case 5122: out[k] = dv.getInt16(p, true); break;
+        case 5120: out[k] = dv.getInt8(p); break;
+        default: out[k] = dv.getUint8(p);
+      }
+    }
+    return out;
+  };
+}
+
+// ───────────────────────── main voxelizer ─────────────────────────
+
+function main() {
+  console.log('reading', GLB_PATH);
+  const { json, bin } = readGLB(GLB_PATH);
+  const read = makeAccessorReader(json, bin);
+  console.log('meshes', json.meshes.length, 'materials', json.materials.length, 'nodes', json.nodes.length);
+
+  const prims = [];
+  for (const node of json.nodes) {
+    if (node.mesh === undefined) continue;
+    const m = node.matrix;
+    const identity = !m || m.every((v, i) => Math.abs(v - [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1][i]) < 1e-9);
+    const mesh = json.meshes[node.mesh];
+    for (const prim of mesh.primitives) {
+      const pos = read(prim.attributes.POSITION);
+      const idx = read(prim.indices);
+      const matName = prim.material !== undefined ? json.materials[prim.material].name : 'unknown';
+      const count = pos.length / 3;
+      if (!identity) {
+        for (let i = 0; i < count; i++) {
+          const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+          pos[i * 3] = m[0] * x + m[4] * y + m[8] * z + m[12];
+          pos[i * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+          pos[i * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+        }
+      }
+      prims.push({ pos, idx, matName: String(matName), name: mesh.name || node.name || '' });
+    }
+  }
+  console.log('primitives', prims.length);
+
+  // bounds
+  let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  let totalCoords = 0;
+  for (const p of prims) {
+    const pos = p.pos;
+    totalCoords += pos.length;
+    for (let i = 0; i < pos.length; i += 3) {
+      for (let a = 0; a < 3; a++) {
+        const v = pos[i + a];
+        if (v < mn[a]) mn[a] = v;
+        if (v > mx[a]) mx[a] = v;
+      }
+    }
+  }
+  const ext = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+  console.log('bounds', mn.map(v => v.toFixed(3)).join(','), 'ext', ext.map(v => v.toFixed(3)).join(','));
+
+  // pick up axis (smallest extent), build a right-handed permutation
+  let up = 1;
+  if (ext[0] < ext[1] && ext[0] < ext[2]) up = 0;
+  else if (ext[2] < ext[1] && ext[2] < ext[0]) up = 2;
+  const others = [0, 1, 2].filter(a => a !== up);
+  // desired order: (x=east, y=up, z=south) must be right handed in the source frame
+  // sign of permutation [others[0], up, others[1]]
+  function permSign(p) {
+    const inv = 0;
+    let s = 1;
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) if (p[i] > p[j]) s = -s;
+    return s;
+  }
+  let perm = [others[0], up, others[1]];
+  if (permSign(perm) !== 1) perm = [others[1], up, others[0]];
+  console.log('up axis', up, 'perm', perm.join(','));
+
+  // estimate unit size: largest spacing that divides nearly every coordinate
+  const allCoords = new Float64Array(totalCoords);
+  {
+    let o = 0;
+    for (const p of prims) { const pos = p.pos; for (let i = 0; i < pos.length; i++) allCoords[o++] = pos[i]; }
+  }
+  const sortedUnique = (() => {
+    const arr = Array.from(allCoords);
+    arr.sort((a, b) => a - b);
+    const out = [];
+    let last = -Infinity;
+    for (let i = 0; i < arr.length; i++) {
+      const v = arr[i];
+      if (v - last > 1e-4) { out.push(v); last = v; }
+    }
+    return out;
+  })();
+  const gapCount = new Map();
+  for (let i = 1; i < sortedUnique.length; i++) {
+    const g = Math.round((sortedUnique[i] - sortedUnique[i - 1]) * 10000) / 10000;
+    if (g > 1e-4) gapCount.set(g, (gapCount.get(g) || 0) + 1);
+  }
+  const candidates = [...gapCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(e => e[0]);
+  console.log('gap candidates', [...gapCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(e => e[0] + 'x' + e[1]).join(' '));
+
+  const sampleN = Math.min(allCoords.length, 50000);
+  const step = Math.max(1, Math.floor(allCoords.length / sampleN));
+  function multipleFraction(s) {
+    let good = 0, tot = 0;
+    for (let i = 0; i < allCoords.length; i += step) {
+      const r = allCoords[i] / s;
+      const f = Math.abs(r - Math.round(r));
+      if (f < 1e-3) good++;
+      tot++;
+    }
+    return good / tot;
+  }
+  let unit = 0;
+  const valid = [];
+  for (const s of candidates) {
+    const frac = multipleFraction(s);
+    const dimsOk = ext.every(e => { const r = e / s; return Math.abs(r - Math.round(r)) < 0.02 && Math.round(r) > 0; });
+    console.log('  cand', s, 'frac', frac.toFixed(3), 'dimsOk', dimsOk);
+    if (frac >= 0.85 && dimsOk) { valid.push([s, frac]); }
+  }
+  valid.sort((a, b) => b[0] - a[0]);
+  if (valid.length) unit = valid[0][0];
+  console.log('unit', unit);
+  if (!(unit > 0)) throw new Error('unit not found');
+
+  // sanity: extents in block units
+  const dimsF = ext.map(e => e / unit);
+  console.log('extent in blocks', dimsF.map(v => v.toFixed(3)).join(','));
+
+  const origin = mn;
+  function toBlock(v, axis) { return (v - origin[axis]) / unit; }
+  // permuted block coords: [ x, y, z ] with y up
+  function blockCoords(x, y, z) {
+    const src = [x, y, z];
+    const out = [0, 0, 0];
+    for (let i = 0; i < 3; i++) out[i] = (src[perm[i]] - origin[perm[i]]) / unit;
+    return out;
+  }
+
+  // grid dims
+  const nx = Math.round((mx[perm[0]] - mn[perm[0]]) / unit);
+  const ny = Math.round((mx[perm[1]] - mn[perm[1]]) / unit);
+  const nz = Math.round((mx[perm[2]] - mn[perm[2]]) / unit);
+  console.log('grid', nx, ny, nz, 'cells', nx * ny * nz);
+  if (nx * ny * nz > 80000000) throw new Error('grid too large');
+
+  const cellCount = nx * ny * nz;
+  const grid = new Int16Array(cellCount).fill(-1); // material index
+  const matList = [];
+  const matIndex = new Map();
+  function getMatIndex(name) {
+    if (matIndex.has(name)) return matIndex.get(name);
+    const i = matList.length;
+    matList.push(lookupMaterial(name));
+    matIndex.set(name, i);
+    return i;
+  }
+
+  // per-cell face info for stairs/slabs/doors/trapdoors
+  const faceInfo = new Map(); // cellIdx -> {m, t1,b0,t05,b05, thin: {axis, side, lo} }
+
+  function idxOf(x, y, z) { return x + z * nx + y * nx * nz; }
+
+  function g(x, y, z) {
+    return (x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz) ? grid[idxOf(x, y, z)] : -1;
+  }
+  void g;
+
+  function ensureInfo(cellIdx, m) {
+    let fi = faceInfo.get(cellIdx);
+    if (!fi || fi.m !== m) {
+      fi = { m, t1: 0, b0: 0, t05: 0, b05: 0, thinAxis: -1, thinSide: 0, thinLocal: 0 };
+      faceInfo.set(cellIdx, fi);
+    }
+    return fi;
+  }
+
+  function inside2(px, py, x0, y0, x1, y1, x2, y2) {
+    const d1 = (px - x1) * (y0 - y1) - (x0 - x1) * (py - y1);
+    const d2 = (px - x2) * (y1 - y2) - (x1 - x2) * (py - y2);
+    const d3 = (px - x0) * (y2 - y0) - (x2 - x0) * (py - y0);
+    const eps = 1e-7;
+    const neg = d1 < -eps || d2 < -eps || d3 < -eps;
+    const pos = d1 > eps || d2 > eps || d3 > eps;
+    return !(neg && pos);
+  }
+
+  const EPS = 1e-4;
+  let triCount = 0, nonAxis = 0;
+
+  for (const p of prims) {
+    const pos = p.pos, idx = p.idx;
+    const m = getMatIndex(p.matName);
+    const kind = matList[m].kind;
+    const isSpecial = kind === 'stairs' || kind === 'slab' || kind === 'door' || kind === 'trapdoor';
+
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+      const A = blockCoords(pos[a], pos[a + 1], pos[a + 2]);
+      const B = blockCoords(pos[b], pos[b + 1], pos[b + 2]);
+      const C = blockCoords(pos[c], pos[c + 1], pos[c + 2]);
+      triCount++;
+
+      const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2];
+      const vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+      let nxn = uy * vz - uz * vy, nyn = uz * vx - ux * vz, nzn = ux * vy - uy * vx;
+      const nl = Math.hypot(nxn, nyn, nzn);
+      if (nl < 1e-12) continue;
+      nxn /= nl; nyn /= nl; nzn /= nl;
+      const an = [Math.abs(nxn), Math.abs(nyn), Math.abs(nzn)];
+      const axis = an[0] >= an[1] && an[0] >= an[2] ? 0 : (an[1] >= an[2] ? 1 : 2);
+
+      if (an[axis] < 0.9) {
+        nonAxis++;
+        // sample interior points and set containing cell
+        const pts = [
+          [(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3, (A[2] + B[2] + C[2]) / 3],
+          [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2],
+          [(A[0] + C[0]) / 2, (A[1] + C[1]) / 2, (A[2] + C[2]) / 2],
+          [(B[0] + C[0]) / 2, (B[1] + C[1]) / 2, (B[2] + C[2]) / 2],
+        ];
+        for (const pt of pts) {
+          const px = pt[0] - nxn * 0.05, py = pt[1] - nyn * 0.05, pz = pt[2] - nzn * 0.05;
+          if (px < -0.01 || py < -0.01 || pz < -0.01) continue;
+          const cx = Math.floor(px), cy = Math.floor(py), cz = Math.floor(pz);
+          if (cx < 0 || cy < 0 || cz < 0 || cx >= nx || cy >= ny || cz >= nz) continue;
+          grid[idxOf(cx, cy, cz)] = m;
+          faceInfo.delete(idxOf(cx, cy, cz));
+        }
+        continue;
+      }
+
+      const sign = (axis === 0 ? nxn : axis === 1 ? nyn : nzn) > 0 ? 1 : -1;
+      const u = A[axis];
+      let cellA = sign > 0 ? Math.ceil(u - EPS) - 1 : Math.floor(u + EPS);
+      const local = u - cellA;
+      if (cellA < 0 || cellA >= [nx, ny, nz][axis]) continue;
+
+      // 2D projection axes
+      const ax = axis === 0 ? [1, 2] : axis === 1 ? [0, 2] : [0, 1];
+      const b0 = ax[0], b1 = ax[1];
+      const x0 = A[b0], x1 = B[b0], x2 = C[b0];
+      const y0 = A[b1], y1 = B[b1], y2 = C[b1];
+      const minb = Math.floor(Math.min(x0, x1, x2) + 1e-6);
+      const maxb = Math.ceil(Math.max(x0, x1, x2) - 1e-6);
+      const minc = Math.floor(Math.min(y0, y1, y2) + 1e-6);
+      const maxc = Math.ceil(Math.max(y0, y1, y2) - 1e-6);
+
+      const horiz = axis === 1;
+      const maskBit = horiz ? (sign > 0 ? (local > 0.99 ? 't1' : 't05') : (local < 0.01 ? 'b0' : 'b05')) : null;
+
+      for (let i = minb; i < maxb; i++) {
+        for (let j = minc; j < maxc; j++) {
+          // 4 quadrant samples
+          let qmask = 0;
+          for (let q = 0; q < 4; q++) {
+            const sx = i + ((q & 1) ? 0.75 : 0.25);
+            const sz = j + ((q & 2) ? 0.75 : 0.25);
+            if (inside2(sx, sz, x0, y0, x1, y1, x2, y2)) qmask |= 1 << q;
+          }
+          if (!qmask) continue;
+
+          const cell = [0, 0, 0];
+          cell[axis] = cellA;
+          cell[b0] = i;
+          cell[b1] = j;
+          if (cell[0] < 0 || cell[1] < 0 || cell[2] < 0 || cell[0] >= nx || cell[1] >= ny || cell[2] >= nz) continue;
+          const ci = idxOf(cell[0], cell[1], cell[2]);
+          grid[ci] = m;
+
+          if (isSpecial) {
+            const fi = ensureInfo(ci, m);
+            if (horiz) {
+              if (maskBit) fi[maskBit] |= qmask;
+              if (local > 0.01 && local < 0.99) {
+                fi.thinAxis = 1;
+                fi.thinLocal = local;
+                fi.thinSide = local < 0.5 ? -1 : 1;
+              }
+            } else {
+              const l = local;
+              if (l > 0.01 && l < 0.99) {
+                fi.thinAxis = axis;
+                fi.thinLocal = l;
+                fi.thinSide = l < 0.5 ? -1 : 1;
+              }
+            }
+          } else {
+            faceInfo.delete(ci);
+          }
+        }
+      }
+    }
+  }
+  console.log('triangles', triCount, 'non-axis', nonAxis);
+
+  // ───────── states ─────────
+
+  const COUNT = (mask) => {
+    let c = 0;
+    for (let i = 0; i < 4; i++) if (mask & (1 << i)) c++;
+    return c;
+  };
+  // quadrant bits: q = (x>=.5?1:0) | (z>=.5?2:0): 0 NW, 1 NE, 2 SW, 3 SE
+  const HALF_DIR = { 3: 'north', 12: 'south', 5: 'west', 10: 'east' }; // masks {0,1}=N {2,3}=S {0,2}=W {1,3}=E
+  function halfDir(mask) { return HALF_DIR[mask] || null; }
+
+  const OPP = { north: 'south', south: 'north', east: 'west', west: 'east' };
+
+  const STAIR_INNER_BOTTOM = { 0: ['east', 'inner_right'], 1: ['south', 'inner_right'], 2: ['east', 'inner_left'], 3: ['west', 'inner_right'] };
+  const STAIR_OUTER_BOTTOM = { 0: ['west', 'outer_right'], 1: ['east', 'outer_left'], 2: ['south', 'outer_right'], 3: ['east', 'outer_right'] };
+  const STAIR_INNER_TOP = { 0: ['south', 'inner_right'], 1: ['west', 'inner_right'], 2: ['east', 'inner_right'], 3: ['east', 'inner_left'] };
+  const STAIR_OUTER_TOP = { 0: ['south', 'outer_right'], 1: ['west', 'outer_right'], 2: ['east', 'outer_right'], 3: ['east', 'outer_left'] };
+
+  function stairState(base, fi) {
+    const t1 = fi ? fi.t1 : 0, b0 = fi ? fi.b0 : 0;
+    let half = 'bottom', mask = t1, tableDir = 'bottom';
+    if (COUNT(t1) === 4 && COUNT(b0) > 0 && COUNT(b0) < 4) { half = 'top'; mask = b0; tableDir = 'top'; }
+    else if (COUNT(b0) === 4 && COUNT(t1) > 0 && COUNT(t1) < 4) { half = 'bottom'; mask = t1; tableDir = 'bottom'; }
+    else {
+      // fallback: whichever is partial
+      if (COUNT(t1) > 0 && COUNT(t1) < 4) { half = 'bottom'; mask = t1; tableDir = 'bottom'; }
+      else if (COUNT(b0) > 0 && COUNT(b0) < 4) { half = 'top'; mask = b0; tableDir = 'top'; }
+      else return `${base}[facing=north,half=bottom,shape=straight,waterlogged=false]`;
+    }
+    const n = COUNT(mask);
+    let facing = 'north', shape = 'straight';
+    if (n === 2) {
+      facing = halfDir(mask) || 'north';
+      shape = 'straight';
+    } else if (n === 3) {
+      const missing = [0, 1, 2, 3].find(q => !(mask & (1 << q)));
+      const pick = (tableDir === 'bottom' ? STAIR_INNER_BOTTOM : STAIR_INNER_TOP)[missing];
+      facing = pick[0]; shape = pick[1];
+    } else if (n === 1) {
+      const q = [0, 1, 2, 3].find(q => mask & (1 << q));
+      const pick = (tableDir === 'bottom' ? STAIR_OUTER_BOTTOM : STAIR_OUTER_TOP)[q];
+      facing = pick[0]; shape = pick[1];
+    }
+    return `${base}[facing=${facing},half=${half},shape=${shape},waterlogged=false]`;
+  }
+
+  function slabState(base, fi) {
+    if (!fi) return `${base}[type=bottom,waterlogged=false]`;
+    const t05 = COUNT(fi.t05), b0 = COUNT(fi.b0), b05 = COUNT(fi.b05), t1 = COUNT(fi.t1);
+    if (t1 === 4 || b05 === 4) return `${base}[type=top,waterlogged=false]`;
+    if (t05 === 4 || b0 === 4) return `${base}[type=bottom,waterlogged=false]`;
+    return `${base}[type=bottom,waterlogged=false]`;
+  }
+
+  const DIR_BY_SIDE = { // thin side -> direction name
+    0: { '-1': 'west', '+1': 'east' },
+    1: { '-1': 'down', '+1': 'up' },
+    2: { '-1': 'north', '+1': 'south' },
+  };
+
+  function doorState(base, fi, x, y, z) {
+    let facing = 'north';
+    if (fi && fi.thinAxis >= 0) {
+      const thin = DIR_BY_SIDE[fi.thinAxis][fi.thinSide < 0 ? '-1' : '+1'];
+      if (thin && thin !== 'down' && thin !== 'up') facing = OPP[thin];
+    }
+    const here = g2(x, y, z);
+    const below = y > 0 ? g2(x, y - 1, z) : -1;
+    const half = below === here ? 'upper' : 'lower';
+    return `${base}[facing=${facing},half=${half},hinge=left,open=false,powered=false]`;
+  }
+
+  function trapdoorState(base, fi) {
+    if (fi && fi.thinAxis === 1) {
+      return `${base}[facing=north,half=${fi.thinSide < 0 ? 'bottom' : 'top'},open=false,powered=false,waterlogged=false]`;
+    }
+    if (fi && (fi.thinAxis === 0 || fi.thinAxis === 2)) {
+      const thin = DIR_BY_SIDE[fi.thinAxis][fi.thinSide < 0 ? '-1' : '+1'];
+      return `${base}[facing=${thin || 'north'},half=${fi.thinAxis === 0 ? 'east' : 'south'},open=true,powered=false,waterlogged=false]`;
+    }
+    return `${base}[facing=north,half=bottom,open=false,powered=false,waterlogged=false]`;
+  }
+
+  // helper: is neighbor connectable
+  function kindAt(x, y, z) {
+    const i = g2(x, y, z);
+    return i < 0 ? null : matList[i];
+  }
+  function g2(x, y, z) {
+    if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) return -1;
+    return grid[idxOf(x, y, z)];
+  }
+
+  function connectedState(base, kind, x, y, z, suffix) {
+    const dirs = [['north', 0, -1, 'N'], ['east', 1, 0, 'E'], ['south', 0, 1, 'S'], ['west', -1, 0, 'W']];
+    const parts = [];
+    let any = false;
+    for (const [name, dx, dz] of dirs) {
+      const n = kindAt(x + dx, y, z + dz);
+      let conn = false;
+      if (n) {
+        if (n.kind === kind || (kind === 'fence' && n.kind === 'gate')) conn = true;
+        else if (kind === 'pane' && (n.kind === 'pane' || n.kind === 'solid')) conn = true;
+        else if (kind === 'fence' && n.kind === 'solid') conn = true;
+        else if (kind === 'wall' && (n.kind === 'solid' || n.kind === 'wall')) conn = true;
+      }
+      if (conn) any = true;
+      parts.push(`${name}=${conn}`);
+    }
+    if (suffix === 'pane') {
+      const str = parts.map(p => p.replace('north=', 'north=').replace('east=', 'east=')).join(',');
+      return `${base}[${str},waterlogged=false]`;
+    }
+    return `${base}[${parts.join(',')}${suffix ? ',' + suffix : ''}]`;
+  }
+
+  // ───────── build palette + data ─────────
+
+  const palette = new Map(); // state string -> index
+  const paletteArr = [];
+  let airStateIdx = null;
+  function palIndex(state) {
+    let i = palette.get(state);
+    if (i === undefined) {
+      i = paletteArr.length;
+      palette.set(state, i);
+      paletteArr.push(state);
+    }
+    return i;
+  }
+  function varintBytes(n, out) {
+    while (n > 0x7f) { out.push((n & 0x7f) | 0x80); n >>>= 7; }
+    out.push(n & 0x7f);
+  }
+
+  const dataBytes = [];
+  const typePalette = new Map();
+  const typePaletteArr = [];
+  function typeIndex(id) {
+    let i = typePalette.get(id);
+    if (i === undefined) { i = typePaletteArr.length; typePalette.set(id, i); typePaletteArr.push(id); }
+    return i;
+  }
+  const blockDataBytes = [];
+
+  // index 0 = air in both palettes
+  palIndex('minecraft:air');
+  typeIndex('minecraft:air');
+  airStateIdx = 0;
+
+  const counts = new Map();
+  let filled = 0;
+
+  for (let y = 0; y < ny; y++) {
+    for (let z = 0; z < nz; z++) {
+      for (let x = 0; x < nx; x++) {
+        const ci = idxOf(x, y, z);
+        const m = grid[ci];
+        if (m < 0) { varintBytes(0, dataBytes); varintBytes(0, blockDataBytes); continue; }
+        filled++;
+        const mat = matList[m];
+        const fi = faceInfo.get(ci);
+        let state;
+        switch (mat.kind) {
+          case 'stairs': state = stairState(mat.state, fi); break;
+          case 'slab': state = slabState(mat.state, fi); break;
+          case 'door': state = doorState(mat.state, fi, x, y, z); break;
+          case 'trapdoor': state = trapdoorState(mat.state, fi); break;
+          case 'gate': state = `${mat.state}[facing=north,in_wall=false,open=false,powered=false]`; break;
+          case 'fence': state = connectedState(mat.state, 'fence', x, y, z, ''); break;
+          case 'pane': state = connectedState(mat.state, 'pane', x, y, z, 'pane'); break;
+          case 'wall': state = connectedState(mat.state, 'wall', x, y, z, 'up=false,waterlogged=false'); break;
+          default: state = mat.state.includes('[') ? mat.state : `${mat.state}[]`.replace('[]', '');
+        }
+        counts.set(mat.id, (counts.get(mat.id) || 0) + 1);
+        varintBytes(palIndex(state), dataBytes);
+        // type palette entry = substring before '['
+        const id = state.split('[')[0];
+        varintBytes(typeIndex(id), blockDataBytes);
+      }
+    }
+  }
+
+  console.log('grid', nx, ny, nz, 'filled', filled, 'palette', paletteArr.length, 'types', typePaletteArr.length);
+
+  // ───────── NBT ─────────
+
+  function tag(t, v) { return { t, v }; }
+  const T = {
+    byte: (v) => tag(1, v),
+    short: (v) => tag(2, v),
+    int: (v) => tag(3, v),
+    string: (v) => tag(8, v),
+    byteArray: (v) => tag(7, v),
+    intArray: (v) => tag(11, v),
+    compound: (entries) => tag(10, entries),
+    list: (elemType, items) => tag(9, { elemType, items }),
+  };
+
+  function encodeNBT(root) {
+    const chunks = [];
+    function wInt32(n) { const b = Buffer.alloc(4); b.writeInt32BE(n | 0); chunks.push(b); }
+    function wInt16(n) { const b = Buffer.alloc(2); b.writeInt16BE(n | 0); chunks.push(b); }
+    function wString(s) {
+      const b = Buffer.from(s, 'utf8'); const l = Buffer.alloc(2); l.writeUInt16BE(b.length); chunks.push(l, b);
+    }
+    function wPayload(tg) {
+      const { t, v } = tg;
+      switch (t) {
+        case 1: chunks.push(Buffer.from([v & 0xff])); break;
+        case 2: wInt16(v); break;
+        case 3: wInt32(v); break;
+        case 7: { if (!v || !v.length) { wInt32(0); break; } wInt32(v.length); chunks.push(Buffer.from(v)); break; }
+        case 8: wString(v); break;
+        case 9: {
+          chunks.push(Buffer.from([v.elemType]));
+          wInt32(v.items.length);
+          for (const it of v.items) wPayload(it);
+          break;
+        }
+        case 10: {
+          for (const [name, child] of v) {
+            chunks.push(Buffer.from([child.t]));
+            wString(name);
+            wPayload(child);
+          }
+          chunks.push(Buffer.from([0]));
+          break;
+        }
+        case 11: {
+          wInt32(v.length);
+          for (const n of v) wInt32(n);
+          break;
+        }
+        default: throw new Error('bad tag ' + t);
+      }
+    }
+    chunks.push(Buffer.from([root.t]));
+    wString('');
+    wPayload(root);
+    return Buffer.concat(chunks);
+  }
+
+  const paletteEntries = [];
+  for (let i = 0; i < paletteArr.length; i++) paletteEntries.push([paletteArr[i], T.int(i)]);
+  const typeEntries = [];
+  for (let i = 0; i < typePaletteArr.length; i++) typeEntries.push([typePaletteArr[i], T.int(i)]);
+
+  const root = T.compound([
+    ['Version', T.int(2)],
+    ['DataVersion', T.int(3700)],
+    ['Width', T.short(nx)],
+    ['Height', T.short(ny)],
+    ['Length', T.short(nz)],
+    ['Offset', T.intArray([0, 0, 0])],
+    ['PaletteMax', T.int(typePaletteArr.length)],
+    ['Palette', T.compound(typeEntries)],
+    ['BlockData', T.byteArray(Uint8Array.from(blockDataBytes))],
+    ['Blocks', T.compound([
+      ['Palette', T.compound(paletteEntries)],
+      ['Data', T.byteArray(Uint8Array.from(dataBytes))],
+      ['BlockEntities', T.list(10, [])],
+    ])],
+  ]);
+
+  const nbt = encodeNBT(root);
+  const gz = zlib.gzipSync(nbt, { level: 9 });
+  fs.writeFileSync(OUT_PATH, gz);
+  console.log('wrote', OUT_PATH, (gz.length / 1024).toFixed(1), 'KB', '(raw', (nbt.length / 1024 / 1024).toFixed(1), 'MB)');
+
+  // report
+  const lines = [];
+  lines.push(`grid: ${nx} x ${ny} x ${nz} (W x H x L)`);
+  lines.push(`blocks placed: ${filled}`);
+  lines.push(`unit size (model units per block): ${unit}`);
+  lines.push(`palette entries: ${paletteArr.length}`);
+  lines.push('');
+  lines.push('top materials:');
+  for (const [name, c] of [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40)) lines.push(`  ${name}: ${c}`);
+  lines.push('');
+  lines.push('unmatched materials: ' + (unmatched.size ? [...unmatched].join(', ') : 'none'));
+  const rep = lines.join('\n');
+  console.log(rep);
+  if (REPORT_PATH) fs.writeFileSync(REPORT_PATH, rep);
+}
+
+main();
