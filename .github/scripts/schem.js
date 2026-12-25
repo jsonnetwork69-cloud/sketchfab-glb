@@ -815,6 +815,9 @@ function main() {
   lines.push(`unit size (model units per block): ${unit}`);
   lines.push(`palette entries: ${paletteArr.length}`);
   lines.push('');
+  lines.push('palette sample:');
+  for (const s of paletteArr.slice(0, 45)) lines.push('  ' + s);
+  lines.push('');
   lines.push('top materials:');
   for (const [name, c] of [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40)) lines.push(`  ${name}: ${c}`);
   lines.push('');
@@ -822,6 +825,52 @@ function main() {
   const rep = lines.join('\n');
   console.log(rep);
   if (REPORT_PATH) fs.writeFileSync(REPORT_PATH, rep);
+
+  verifySchematic(OUT_PATH, nx * ny * nz);
+}
+
+// minimal reader to sanity-check the written file
+function verifySchematic(p, expectedCells) {
+  const buf = zlib.gunzipSync(fs.readFileSync(p));
+  let o = 0;
+  function u8() { return buf[o++]; }
+  function i16() { const v = buf.readInt16BE(o); o += 2; return v; }
+  function i32() { const v = buf.readInt32BE(o); o += 4; return v; }
+  function str() { const l = buf.readUInt16BE(o); o += 2; const s = buf.toString('utf8', o, o + l); o += l; return s; }
+  function skip(t) {
+    switch (t) {
+      case 1: o += 1; break;
+      case 2: o += 2; break;
+      case 3: case 4: case 5: case 6: o += 4; break;
+      case 7: { const n = i32(); return buf.subarray(o, o += n); }
+      case 8: str(); break;
+      case 9: { const et = u8(); const n = i32(); for (let i = 0; i < n; i++) skip(et); break; }
+      case 10: { for (;;) { const t = u8(); if (t === 0) break; str(); skip(t); } break; }
+      case 11: { const n = i32(); o += 4 * n; break; }
+      default: throw new Error('bad tag ' + t);
+    }
+  }
+  const rootT = u8(); if (rootT !== 10) throw new Error('root not compound');
+  str();
+  let version = 0, w = 0, h = 0, l = 0, dataLen = 0, palCount = 0, air = 0;
+  for (;;) {
+    const t = u8(); if (t === 0) break;
+    const name = str();
+    if (name === 'Version') version = i32();
+    else if (name === 'Width') w = i16();
+    else if (name === 'Height') h = i16();
+    else if (name === 'Length') l = i16();
+    else if (name === 'Blocks') {
+      for (;;) {
+        const t2 = u8(); if (t2 === 0) break;
+        const n2 = str();
+        if (n2 === 'Palette') { for (;;) { const t3 = u8(); if (t3 === 0) break; str(); i32(); palCount++; } }
+        else if (n2 === 'Data') { const arr = skip(7); dataLen = arr.length; let i = 0, cells = 0, nonAir = 0; while (i < arr.length) { let v = 0, sh = 0; for (;;) { const b = arr[i++]; v |= (b & 0x7f) << sh; if (!(b & 0x80)) break; sh += 7; } cells++; if (v !== air) nonAir++; } if (cells !== expectedCells) throw new Error(`data cells ${cells} != ${expectedCells}`); console.log('VERIFY: cells', cells, 'non-air', nonAir); }
+        else skip(t2);
+      }
+    } else skip(t);
+  }
+  console.log(`VERIFY: ok version=${version} size=${w}x${h}x${l} palette=${palCount} dataBytes=${dataLen}`);
 }
 
 main();
