@@ -1,0 +1,44 @@
+name: Grab Sketchfab GLB
+
+on:
+  workflow_dispatch:
+    inputs:
+      uid:
+        description: Sketchfab model UID or full model URL
+        required: true
+        default: 958f8c410b954637a605c3306a5b15dd
+      out:
+        description: Output file name
+        required: true
+        default: red_medieval.glb
+
+jobs:
+  grab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Clone downloader
+        run: git clone --depth 1 https://github.com/mysty0/sketchfab_downloader tool
+
+      - name: Install deps
+        working-directory: tool
+        run: npm install --no-audit --no-fund
+
+      - name: Download and convert
+        working-directory: tool
+        run: node download.js "${{ inputs.uid }}" "$GITHUB_WORKSPACE/${{ inputs.out }}"
+
+      - name: Show result
+        run: ls -la "${{ inputs.out }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.out }}
+          path: ${{ inputs.out }}
+          if-no-files-found: error
