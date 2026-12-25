@@ -1013,6 +1013,7 @@ function main() {
 
   const counts = new Map();
   const colorCounts = new Map();
+  const stairStats = new Map();
   let filled = 0;
 
   for (let y = 0; y < ny; y++) {
@@ -1047,6 +1048,13 @@ function main() {
           default: state = baseName.includes('[') ? baseName : `${baseName}[]`.replace('[]', '');
         }
         counts.set(mat.id, (counts.get(mat.id) || 0) + 1);
+        if (mat.kind === 'stairs') {
+          const mf = state.match(/facing=(\w+),half=(\w+),shape=(\w+)/);
+          if (mf) {
+            const k = `${mf[1]}/${mf[2]}/${mf[3]}`;
+            stairStats.set(k, (stairStats.get(k) || 0) + 1);
+          }
+        }
         varintBytes(palIndex(state), dataBytes);
         // type palette entry = substring before '['
         const id = state.split('[')[0];
@@ -1152,6 +1160,8 @@ function main() {
   lines.push('');
   lines.push('palette sample:');
   for (const s of paletteArr.slice(0, 45)) lines.push('  ' + s);
+  lines.push('');
+  lines.push('stair states (facing/half/shape): ' + [...stairStats.entries()].sort((a, b) => b[1] - a[1]).map(e => `${e[0]}=${e[1]}`).join(' '));
   lines.push('');
   lines.push('colors recovered:');
   for (const [name, c] of [...colorCounts.entries()].sort((a, b) => b[1] - a[1])) lines.push(`  ${name}: ${c}`);
