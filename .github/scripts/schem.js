@@ -280,23 +280,49 @@ function main() {
   console.log('edge length mode (top):', topEdges.map(e => (e[0] / 2000).toFixed(5) + 'x' + e[1]).join(' '));
   const unitEdge = topEdges[0][0] / 2000;
 
-  // check how well coordinates fall on that grid
+  // per-axis refinement: v = o + k*u (finds unit and grid origin on each axis)
+  const axisVals = [[], [], []];
   {
-    let good = 0, tot = 0;
-    for (let i = 0; i < vals.length; i++) {
-      const r = vals[i] / unitEdge;
-      if (Math.abs(r - Math.round(r)) < 0.02) good++;
-      tot++;
+    const totalV = prims.reduce((s, p) => s + p.pos.length / 3, 0);
+    const stride = Math.max(1, Math.floor(totalV / 30000));
+    for (const p of prims) {
+      const pos = p.pos, vc = pos.length / 3;
+      for (let i = 0; i < vc; i += stride) {
+        for (let a = 0; a < 3; a++) axisVals[a].push(pos[i * 3 + perm[a]] - mn[perm[a]]);
+      }
     }
-    console.log('coord multiple fraction for edge unit:', (good / tot).toFixed(3), 'blocks per axis', pExt.map(e => (e / unitEdge).toFixed(2)).join(','));
   }
-
-  const u = unitEdge, o = 0;
-  const unit = u;
-  console.log('unit', unit, 'offset', o, 'blocks per axis', pExt.map(e => (e / unit).toFixed(2)).join(','));
+  function refine(samples, u0) {
+    let u = u0, o = 0;
+    for (let it = 0; it < 10; it++) {
+      let sk = 0, sv = 0, skk = 0, skv = 0, n = 0;
+      for (const v of samples) {
+        const k = Math.round((v - o) / u);
+        if (k < 0) continue;
+        sk += k; sv += v; skk += k * k; skv += k * v; n++;
+      }
+      if (n < 20) break;
+      const den = skk - sk * sk / n;
+      if (Math.abs(den) < 1e-9) break;
+      const un = (skv - sk * sv / n) / den;
+      if (!(un > u0 * 0.95 && un < u0 * 1.05)) break;
+      u = un;
+      o = (sv - u * sk) / n;
+    }
+    let good = 0;
+    for (const v of samples) {
+      const r = (v - o) / u;
+      if (Math.abs(r - Math.round(r)) < 0.03) good++;
+    }
+    return { u, o, frac: good / samples.length };
+  }
+  const refined = axisVals.map(a => refine(a, unitEdge));
+  console.log('refined per axis:', refined.map((r, i) => `u=${r.u.toFixed(6)} o=${r.o.toFixed(5)} frac=${r.frac.toFixed(3)} blocks=${(pExt[i] / r.u).toFixed(2)}`).join(' | '));
+  const unit = refined.reduce((s, r) => s + r.u, 0) / 3;
+  for (let i = 0; i < 3; i++) mn[perm[i]] += refined[i].o;
+  console.log('unit', unit, 'blocks per axis', pExt.map(e => (e / unit).toFixed(2)).join(','));
   if (!(unit > 0)) throw new Error('unit not found');
 
-  mn[perm[bigAxis]] += o;
   const origin = mn;
   function toBlock(v, axis) { return (v - origin[axis]) / unit; }
   // permuted block coords: [ x, y, z ] with y up
