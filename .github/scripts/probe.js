@@ -148,6 +148,8 @@ async function attempt(wasmPath, binzPath, diterB, staticKey, requestId) {
   console.log('diterB at', dOff, diterBytes.length);
 
   stage = 'process0';
+  const dv = new DataView(memory.buffer);
+  console.log('state 17800:', dv.getUint32(17800, true), '17804:', dv.getUint32(17804, true), 'byte4100:', dv.getUint8(4100));
   const r0 = proc(0);
   console.log('process(0) ->', r0);
 

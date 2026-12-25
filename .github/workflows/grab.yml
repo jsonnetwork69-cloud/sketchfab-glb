@@ -31,15 +31,15 @@ jobs:
       - name: Probe decryptor
         continue-on-error: true
         run: |
-          node .github/scripts/probe.js > /tmp/probe.log 2>&1 || true
-          tail -n 3 /tmp/probe.log
+          REQIDS=0 node .github/scripts/probe.js > /tmp/probe.log 2>&1 || true
+          tail -n 10 /tmp/probe.log
 
       - name: Disassemble wasm
         continue-on-error: true
         run: |
           mkdir -p wa && cd wa && npm init -y >/dev/null && npm i --no-audit --no-fund wabt >/dev/null
           cd ..
-          NODE_PATH="$GITHUB_WORKSPACE/wa/node_modules" WAT_FUNCS=5,6,7 WAT_MAX=70 WAT_TAIL=130 node .github/scripts/wat.js "$GITHUB_WORKSPACE/.cache/$MODEL_UID/decrypt.wasm" | grep -v '^(export'
+          NODE_PATH="$GITHUB_WORKSPACE/wa/node_modules" WAT_FUNCS=5,6 WAT_MAX=120 node .github/scripts/wat.js "$GITHUB_WORKSPACE/.cache/$MODEL_UID/decrypt.wasm" | grep -v '^(export'
 
       - name: Clone downloader
         if: false
