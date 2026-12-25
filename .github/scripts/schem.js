@@ -750,7 +750,8 @@ function main() {
               for (let q = 0; q < 4; q++) {
                 const qx = i + ((q & 1) ? 0.5 : 0);
                 const qz = j + ((q & 2) ? 0.5 : 0);
-                if (triRectOverlap(x0, y0, x1, y1, x2, y2, qx, qz, qx + 0.5, qz + 0.5)) qmask |= 1 << q;
+                // inset so faces that merely touch a quadrant edge do not count
+                if (triRectOverlap(x0, y0, x1, y1, x2, y2, qx + 0.02, qz + 0.02, qx + 0.48, qz + 0.48)) qmask |= 1 << q;
               }
             }
             const fi = ensureInfo(ci, m);
