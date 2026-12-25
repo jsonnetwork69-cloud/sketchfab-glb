@@ -627,6 +627,7 @@ function main() {
   let triCount = 0, nonAxis = 0;
 
   const colorAcc = new Map(); // cellIdx -> [r,g,b,w]
+  let maskOps = 0;
   const matIdColorable = (mm) => Object.prototype.hasOwnProperty.call(COLORABLE, matList[mm].id);
 
   for (const p of prims) {
@@ -726,7 +727,7 @@ function main() {
             }
             const fi = ensureInfo(ci, m);
             if (horiz) {
-              if (maskBit) fi[maskBit] |= qmask;
+              if (maskBit) { fi[maskBit] |= qmask; maskOps++; }
               if (local > 0.01 && local < 0.99) {
                 fi.thinAxis = 1;
                 fi.thinLocal = local;
@@ -745,7 +746,7 @@ function main() {
       }
     }
   }
-  console.log('triangles', triCount, 'non-axis', nonAxis, 'color cells', colorAcc.size);
+  console.log('triangles', triCount, 'non-axis', nonAxis, 'color cells', colorAcc.size, 'mask ops', maskOps, 'faceInfo size', faceInfo.size);
   if (colorAcc.size) {
     let shown = 0;
     for (const [ci, acc] of colorAcc) {
