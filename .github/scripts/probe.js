@@ -80,6 +80,20 @@ async function main() {
 }
 
 async function probe(wasmPath, binzPath, diterB, staticKey) {
+  const reqIds = (process.env.REQIDS || '0,1,2,3').split(',').map(Number);
+  for (const reqId of reqIds) {
+    try {
+      const r = await attempt(wasmPath, binzPath, diterB, staticKey, reqId);
+      console.log('== reqId', reqId, 'OK ==', r);
+      return;
+    } catch (e) {
+      console.log('== reqId', reqId, 'FAIL ==', e.message, e.where || '');
+    }
+  }
+  throw new Error('all attempts failed');
+}
+
+async function attempt(wasmPath, binzPath, diterB, staticKey, requestId) {
   const wasmBytes = new Uint8Array(fs.readFileSync(wasmPath));
   const m = parseWasmDataSize(wasmBytes);
   console.log('wasm data size:', m, 'bytes:', wasmBytes.length);
@@ -88,25 +102,21 @@ async function probe(wasmPath, binzPath, diterB, staticKey) {
   const memory = new WebAssembly.Memory({ initial: g >> 16, maximum: 536870912 >> 16 });
   let u8 = new Uint8Array(memory.buffer), u32 = new Uint32Array(memory.buffer);
   const refresh = () => { u8 = new Uint8Array(memory.buffer); u32 = new Uint32Array(memory.buffer); };
+  let stage = 'instantiate';
   const env = {
     sbrk(inc) { const old = brk; brk += inc; const ov = brk - memory.buffer.byteLength; if (ov > 0) { memory.grow((ov + 65535) >> 16); refresh(); } return old | 0; },
     time(t) { const r = Date.now() / 1000 | 0; if (t) u32[t >> 2] = r; return r; },
     gettimeofday(t) { const n = Date.now(); u32[t >> 2] = n / 1000 | 0; u32[(t + 4) >> 2] = n % 1000 * 1000 | 0; },
-    abort() { const e = new Error('WASM abort'); e.stack = e.stack + '\n(stage: ' + stage + ')'; throw e; },
+    abort() { const e = new Error('WASM abort'); e.where = stage; throw e; },
     memory
   };
   env.__lock = env.__unlock = env.setjmp = env.__cxa_atexit = () => {};
-  let stage = 'instantiate';
   const { instance } = await WebAssembly.instantiate(wasmBytes, { env });
   const a = instance.exports;
-  console.log('exports:', Object.keys(a).map(k => k.length > 24 ? k.slice(0, 24) + '…' : k).join(', '));
-  for (const [k, v] of Object.entries(a)) if (typeof v === 'function') console.log('  fn', JSON.stringify(k), 'len', v.length);
-
   stage = 'ctors';
   if (a.__wasm_call_ctors) a.__wasm_call_ctors();
-  console.log('ctors ok');
 
-  const allocInput = a['heSBnb29kYnllCk5ldmVyIGdvbm5hIHRl'];
+  const allocInput = a['heSBnb29kYnllCk5ldGVy'] || a['heSBnb29kYnllCk5ldmVyIGdvbm5hIHRl'];
   const reset = a['mV2ZXIgZ29ubmEgbGV0IHlvdSBkb3duCk5l'];
   const rick = a['Umlja1JvbGxlZDRV'];
   const allocDiterB = a['dmVyIGdvbm5hIHJ1biBhcm91bmQgYW5kI'];
@@ -117,27 +127,25 @@ async function probe(wasmPath, binzPath, diterB, staticKey) {
 
   stage = 'key';
   const keyHex = (staticKey || STATIC_KEY).slice(0, 40).toLowerCase();
-  const seed = 1314 + Math.floor(9999 * Math.random());
   const collected = [];
-  let running = seed;
-  for (let i = 0; i < 10; i++) { const G = parseInt(keyHex.slice(4 * i, 4 * i + 4), 16); running ^= G; collected.push(G ^ seed); collected.push(running); }
+  let running = requestId;
+  for (let i = 0; i < 10; i++) { const G = parseInt(keyHex.slice(4 * i, 4 * i + 4), 16); running ^= G; collected.push(G ^ requestId); collected.push(running); }
   let xorAll = collected[19];
   for (let t = 0; t < 10; t++) xorAll ^= collected[2 * t];
   const keyArr = Array.from({ length: 10 }, (_, t) => collected[2 * t] ^ xorAll);
-  const keyOff = rick(seed, 40);
-  console.log('rick ->', keyOff);
+  const keyOff = rick(requestId, 40);
   u8 = new Uint8Array(memory.buffer);
   for (let t = 0; t < 10; t++) { let h = keyArr[t].toString(16); h = '0'.repeat(4 - h.length) + h; for (let n = 0; n < 4; n++) u8[keyOff + n + 4 * t] = h.charCodeAt(n); }
-  console.log('key written, bytes now:', keyOff);
+  console.log('key written at', keyOff, 'mem', memory.buffer.byteLength);
 
   stage = 'reset';
   reset();
   const diterBytes = Buffer.from(diterB.replace(/\\n/g, ''), 'base64');
   stage = 'allocDiterB';
   const dOff = allocDiterB(diterBytes.length);
-  console.log('allocDiterB ->', dOff, 'len', diterBytes.length);
   u8 = new Uint8Array(memory.buffer);
   for (let i = 0; i < diterBytes.length; i++) u8[dOff + i] = diterBytes[i];
+  console.log('diterB at', dOff, diterBytes.length);
 
   stage = 'process0';
   const r0 = proc(0);
@@ -166,6 +174,7 @@ async function probe(wasmPath, binzPath, diterB, staticKey) {
   console.log('decrypted bytes:', out.length, 'head:', out.slice(0, 4).toString('hex'));
   if (out[0] === 0x1f && out[1] === 0x8b) { out = zlib.gunzipSync(out); console.log('gunzip:', out.length); }
   console.log('head text:', out.slice(0, 200).toString('utf8').replace(/\n/g, ' '));
+  return out.length;
 }
 
 main().catch(e => { console.error('PROBE ERROR:', e.stack || e); process.exit(1); });
